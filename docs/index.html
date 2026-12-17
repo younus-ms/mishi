@@ -998,7 +998,39 @@ export function interpret(result, { age = null } = {}) {
   };
   const EXPLAIN = 'لو كانت إحدى الساقين أقصر فعلاً، يميل الحوض ويقصر زمن الارتكاز على الجانب الأقصر ويعوّض الجسم بميل الجذع. ونفس النمط يظهر مع مشكلة في الورك أو الركبة، أو عادة مشي، أو حذاء مختلف، أو إصابة حديثة، لذلك النتيجة تعني «يستحق قياساً» وليست تشخيصاً.';
   const ASK = 'إن كان النمط واضحاً، فاطلب تقييماً عظمياً أو علاجاً طبيعياً لقياس طول الساق سريرياً. الحشوة داخل الحذاء تُقرَّر بعد ذلك القياس، وليست خطوة أولى.';
-  const asymmetry = { level, verdict: VERDICT[level], explanation: EXPLAIN, ask: level === 'marked' ? ASK : '', signals: sig, overCount };
+  /* ---- knee alignment wording (never degrees, never a diagnosis) ---- */
+  const sideName = { l: 'اليسرى', r: 'اليمنى' };
+  const dirName = { inward: 'إلى الداخل', outward: 'إلى الخارج', mixed: 'بلا اتجاه ثابت' };
+  const kneeLines = [];
+  let kneeLevel = 'unknown';
+  if (m.knee) {
+    for (const side of ['l', 'r']) {
+      const k = m.knee[side];
+      if (!k) continue;
+      if (k.level === 'within') {
+        kneeLines.push({ side, level: 'within', text: `وضع الركبة ${sideName[side]} داخل حدود دقة القياس: لا نرى انحرافاً واضحاً للداخل أو للخارج في هذه الجلسة.` });
+      } else if (k.level === 'mild') {
+        kneeLines.push({ side, level: 'mild', text: `الركبة ${sideName[side]} تميل قليلاً ${dirName[k.direction]}، وهو انحراف بسيط قريب من دقة القياس. الفيديو لا يقيس زاوية التقوس؛ القياس السريري هو الذي يحددها.` });
+      } else {
+        kneeLines.push({ side, level: 'marked', text: `الركبة ${sideName[side]} تميل بوضوح ${dirName[k.direction]} في معظم لقطات الوقوف على هذه الرجل. هذا نمط يستحق تقييماً عظمياً لقياس الزاوية سريرياً؛ الحشوة أو الدعامة تُقرَّر بعد ذلك التقييم وليست خطوة أولى.` });
+      }
+    }
+    kneeLevel = kneeLines.some((x) => x.level === 'marked') ? 'marked'
+      : (kneeLines.some((x) => x.level === 'mild') ? 'mild' : (kneeLines.length ? 'within' : 'unknown'));
+  }
+  const KNEE_REASON = {
+    'not-front': 'وضع الركبة غير متاح: يحتاج تصويراً أمامياً.',
+    'knees-hidden': 'وضع الركبة غير متاح: الركبة غير واضحة في معظم الإطارات — ملابس فضفاضة فوق الركبة أو الركبة خارج الإطار.',
+    'short-clip': 'وضع الركبة غير متاح: لقطات الوقوف على كل رجل قليلة في هذا الفيديو.',
+  };
+  const knee = {
+    level: kneeLevel,
+    lines: kneeLines,
+    reason: (!m.knee && m.kneeReason) ? (KNEE_REASON[m.kneeReason] || '') : '',
+    caveat: 'الفيديو لا يفرّق بين تقوّس العظم نفسه وبين ما يبدو تقوّساً بسبب وضع الورك أو التواء الساق، ولا يعطي زاوية بالدرجات. القياس السريري أو الأشعة هو الذي يفرّق.',
+  };
+
+  const asymmetry = { level, verdict: VERDICT[level], explanation: EXPLAIN, ask: level === 'marked' ? ASK : '', signals: sig, overCount, knee };
 
   const out = { items, asymmetry, band: norm.label, pooled: !!pooled, older: !!older, ageGiven: !!age, source: AGE_NORMS.source, url: AGE_NORMS.url };
   const get = (k) => items.find((i) => i.key === k) || {};
@@ -1029,6 +1061,12 @@ export function interpret(result, { age = null } = {}) {
   if (spI.status === 'below' || asI.status === 'above') medical.push('الأرقام تستحق تقييم طبيب أو أخصائي علاج طبيعي، وليس تشخيصاً: الفحص السريري هو ما يحدد السبب.');
   if (asI.status === 'above') medical.push('الفرق الكبير بين الجانبين تحديداً يستحق تقييماً عصبياً أو عظمياً، خصوصاً إن كان جديداً.');
   if (trI.status === 'above') medical.push('ميل الجذع الزائد يستحق تقييم حركة ومدى في الورك والجذع عند مختص.');
+  if (kneeLevel === 'marked') {
+    medical.push('وضع الركبة الواضح على أحد الجانبين يستحق تقييماً عظمياً لقياس الزاوية سريرياً قبل أي قرار عن حشوة أو دعامة.');
+  }
+  if (kneeLevel === 'mild') {
+    followup.push('ميل الركبة البسيط يحتاج إعادة تصوير أمامي واحد بنفس الإعداد قبل أي استنتاج.');
+  }
   if (asymmetry.level === 'slight') followup.push('الفرق البسيط بين الجانبين يحتاج إعادة قياس واحدة بنفس الإعداد قبل أي استنتاج؛ إن تكرر فأخبر مختصاً.');
   if (asymmetry.level === 'marked') {
     motor.push('مع النمط غير المتماثل: تمارين توازن على كل ساق منفردة، وابدأ بالجانب الأضعف، دون تحميل يسبب ألماً.');
@@ -1264,6 +1302,55 @@ function computeMetrics(frames, ctx) {
     if (lean.l.length > 3 && lean.r.length > 3) leanDiff = Math.abs(mean(lean.l) - mean(lean.r));
   }
 
+  /* ---- frontal-plane knee alignment (front view only) ----
+   * Horizontal offset of the knee from the hip-ankle line, as a fraction of
+   * that leg's length, so it can be compared across people and camera
+   * distances. Direction is outward (away from the body midline) or inward.
+   * This is not an angle of deformity and is never reported in degrees. */
+  let knee = null;
+  let kneeReason = null;
+  if (view !== 'front') {
+    kneeReason = 'not-front';
+  } else {
+    const perSide = { l: [], r: [] };
+    let usable = 0, total = 0;
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      const lh = f.p.lHip, rh = f.p.rHip;
+      if (!lh || !rh || lh.v < 0.4 || rh.v < 0.4) continue;
+      const midX = (lh.x + rh.x) / 2;
+      for (const side of ['l', 'r']) {
+        const hip = side === 'l' ? f.p.lHip : f.p.rHip;
+        const kne = side === 'l' ? f.p.lKnee : f.p.rKnee;
+        const ank = side === 'l' ? f.p.lAnkle : f.p.rAnkle;
+        total++;
+        if (!kne || !ank || kne.v < 0.55 || ank.v < 0.5 || hip.v < 0.5) continue;
+        const legLen = Math.hypot(ank.x - hip.x, ank.y - hip.y);
+        if (!(legLen > 20)) continue;
+        // knee's horizontal distance from the hip->ankle line at the knee's height
+        const t = (kne.y - hip.y) / (ank.y - hip.y || 1e-6);
+        if (!(t > 0.2 && t < 0.8)) continue;         // knee must sit between them
+        const lineX = hip.x + (ank.x - hip.x) * t;
+        const off = (kne.x - lineX) / legLen;
+        const outwardSign = Math.sign(hip.x - midX) || 1;
+        perSide[side].push({ off, outward: Math.sign(off) === outwardSign });
+        usable++;
+      }
+    }
+    const assess = (arr) => {
+      if (arr.length < 8) return null;
+      const mags = arr.map((a) => Math.abs(a.off)).sort((x, y) => x - y);
+      const med = mags[mags.length >> 1];
+      const outwardFrac = arr.filter((a) => a.outward).length / arr.length;
+      const direction = outwardFrac >= 0.7 ? 'outward' : (outwardFrac <= 0.3 ? 'inward' : 'mixed');
+      const level = med < 0.02 ? 'within' : (med < 0.05 ? 'mild' : 'marked');
+      return { direction, level, magnitude: +med.toFixed(3), frames: arr.length };
+    };
+    const l = assess(perSide.l), r = assess(perSide.r);
+    if (l || r) knee = { l, r, framesUsed: usable };
+    else kneeReason = total < 20 ? 'short-clip' : 'knees-hidden';
+  }
+
   const stepL = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'l'));
   const stepR = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'r'));
   const asym = (isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
@@ -1330,6 +1417,8 @@ function computeMetrics(frames, ctx) {
       sway: ok ? swayRatio : null,
       stepLengthL: ok ? stepLenL : null,
       stepLengthR: ok ? stepLenR : null,
+      knee: ok ? knee : null,
+      kneeReason: ok ? kneeReason : null,
       obliquity: ok ? obliquity : null,
       obliquityDiff: ok ? obliquityDiff : null,
       leanDiff: ok ? leanDiff : null,
@@ -1487,6 +1576,7 @@ const GUIDE = {
       'امشِ 6 خطوات واضحة على الأقل بنفس الإيقاع الطبيعي.',
       'أزل العوائق، وسطح مستوٍ، وحذاء مغلق مسطح.',
       'إضاءة متساوية على الجانبين؛ الظل القوي من جانب واحد يغيّر النتيجة.',
+      'قف مستقيماً والركبتان مكشوفتان بلا ملابس فضفاضة فوقهما، حتى يُقرأ وضع الركبة.',
       'لا تحتاج مسافة معروفة هنا: عرض قاعدة المشي والتأرجح نسبة إلى عرض حوضك، وليسا سنتيمترات.',
     ],
     diagram: `<svg viewBox="0 0 320 150" class="diagram" role="img" aria-label="رسم: هاتف أمام مسار المشي وشخص يمشي نحوه">
@@ -2131,6 +2221,8 @@ function renderResults(r) {
         </div>`).join('')}
       </div>
       <p class="hint" style="margin:8px 0 0">${interp.asymmetry.explanation}</p>
+      ${interp.asymmetry.knee.lines.length ? `<div style="margin-top:10px"><b>وضع الركبة (من الأمام)</b>${interp.asymmetry.knee.lines.map((x) => `<p style="margin:6px 0 0">${x.text}</p>`).join('')}<p class="hint" style="margin:6px 0 0">${interp.asymmetry.knee.caveat}</p></div>` : ''}
+      ${interp.asymmetry.knee.reason ? `<p class="hint" style="margin:8px 0 0">${interp.asymmetry.knee.reason}</p>` : ''}
       ${interp.asymmetry.ask ? `<p style="margin:8px 0 0"><b>${interp.asymmetry.ask}</b></p>` : ''}
     </div>`);
 
@@ -2282,6 +2374,9 @@ function makeReportCanvas(r) {
   ];
   const interp = r.__interp;
   const extra = [];
+  if (interp && interp.asymmetry && interp.asymmetry.knee && interp.asymmetry.knee.level && interp.asymmetry.knee.level !== 'within' && interp.asymmetry.knee.level !== 'unknown') {
+    extra.push(['وضع الركبة (من الأمام)', interp.asymmetry.knee.level === 'marked' ? 'انحراف واضح يستحق قياساً' : 'ميل بسيط قريب من حد القياس']);
+  }
   if (interp && interp.asymmetry && interp.asymmetry.level !== 'within' && interp.asymmetry.level !== 'unknown') {
     extra.push(['التماثل بين الجانبين', interp.asymmetry.level === 'marked' ? 'نمط غير متماثل واضح' : 'فرق بسيط قريب من حد القياس']);
   }
