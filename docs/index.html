@@ -216,6 +216,7 @@ input[type=range]{width:100%;accent-color:#2f6b52}
       <button class="btn primary" id="startBtn">ابدأ التحليل</button>
       <button class="btn ghost" id="aboutBtn">ما يقيسه التطبيق وما لا يقيسه</button>
       <button class="btn ghost" id="historyBtn">السجل على هذا الجهاز</button>
+      <button class="btn ghost" id="postureBtn">فحص الوقوف والانحناء (اختياري)</button>
     </div>
 
     <p class="fine">هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يقدّم تشخيصاً. الأرقام تقديرية وتعتمد على طريقة التصوير.</p>
@@ -423,6 +424,33 @@ input[type=range]{width:100%;accent-color:#2f6b52}
       <button class="btn primary" id="backToResults">رجوع إلى الملخص</button>
     </div>
     <p class="fine">الفيديو لا يُرفع ولا يُخزَّن. هذه إعادة عرض لقياسات، وليست تشخيصاً.</p>
+  </section>
+
+  <!-- 5d. optional standing / forward-bend posture check -->
+  <section class="screen" id="screen-posture" hidden>
+    <h2>فحص الوقوف والانحناء</h2>
+    <p class="lead">فحص اختياري منفصل عن تحليل المشي: يقيس التماثل بين الجانبين في الوقوف والانحناء. لا يشخّص انحناء العمود الفقري ولا يقيسه بالدرجات.</p>
+    <div class="card">
+      <h3>كيف تصوّر</h3>
+      <ul class="plain">
+        <li>قف وظهرك إلى الكاميرا، والقدمان معاً، والذراعان مرتاحتان على الجانبين.</li>
+        <li>ارفع الشعر عن الظهر، وأزل أي شيء فضفاض فوق العمود الفقري.</li>
+        <li>ضع الهاتف على حامل في ارتفاع الوسط على بعد 2–3 أمتار، بحيث يدخل الظهر كامل من الكتفين إلى الحوض.</li>
+        <li>انحنِ ببطء إلى الأمام حتى يقترب ظهرك من الأفقي، وابقَ ساكناً ثانيتين.</li>
+        <li>إضاءة من الجانب تجعل حدود الظهر أوضح؛ تجنّب الشمس المباشرة.</li>
+        <li>الفيديو يبقى على هذا الجهاز ولا يُحفظ.</li>
+      </ul>
+    </div>
+    <div class="viewer">
+      <video id="posturePreview" playsinline muted></video>
+      <div class="viewer-msg" id="postureMsg">الكاميرا غير مفعّلة بعد</div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="postureRecBtn">تشغيل الكاميرا</button>
+      <button class="btn ghost" id="posturePickBtn">اختيار فيديو من الجهاز</button>
+      <input type="file" id="postureFile" accept="video/*" hidden>
+    </div>
+    <div id="postureBody"></div>
   </section>
 
   <!-- 5c. on-device history (opt-in) -->
@@ -1089,6 +1117,77 @@ export function interpret(result, { age = null } = {}) {
   return out;
 }
 
+
+/* ---- standing / forward-bend posture check (separate optional mode) --------
+ * A back view of a person standing, then bending forward. Four 2-D measures,
+ * each a ratio so it survives camera distance. No Cobb angle, no diagnosis:
+ * this can only say that a pattern deserves a clinical look.
+ */
+export async function analyzePosture({ video, onProgress = () => {}, onStage = () => {} }) {
+  const model = await loadModel('lite', onStage);
+  const W = video.videoWidth, H = video.videoHeight;
+  const duration = video.duration;
+  if (!W || !H || !isFinite(duration) || duration < 3) throw new Error('video-unreadable');
+
+  const frames = [];
+  let t = 0;
+  const step = 1 / 10;
+  while (t < Math.min(duration, 20) - step * 0.5) {
+    await seekTo(video, t);
+    const res = model.detectForVideo(video, tickClock(step * 1000));
+    const lm = res && res.landmarks && res.landmarks[0];
+    if (lm) frames.push({ t: video.currentTime, lm: lm.map((q) => [q.x * W, q.y * H, q.visibility ?? 1]) });
+    onProgress(0.05 + 0.9 * Math.min(1, t / duration));
+    t += step;
+  }
+  if (frames.length < 10) return { ok: false, reason: 'no-pose', measures: null };
+
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const standing = [], bending = [];
+  let hidden = 0;
+  for (const f of frames) {
+    const ls = f.lm[11], rs = f.lm[12], lh = f.lm[23], rh = f.lm[24];
+    if (!ls || !rs || !lh || !rh) continue;
+    if (Math.min(ls[2], rs[2], lh[2], rh[2]) < 0.5) { hidden++; continue; }
+    const ms = mid(ls, rs), mh = mid(lh, rh);
+    const torso = Math.atan2(ms[0] - mh[0], Math.abs(ms[1] - mh[1])) * 180 / Math.PI; // lateral tilt
+    const trunkFromVertical = Math.atan2(Math.abs(ms[0] - mh[0]), Math.abs(ms[1] - mh[1])) * 180 / Math.PI;
+    const bendAngle = 90 - Math.abs(Math.atan2(mh[1] - ms[1], Math.abs(mh[0] - ms[0])) * 180 / Math.PI);
+    const rec = { ls, rs, lh, rh, ms, mh, torso, trunkFromVertical, bendAngle };
+    if (bendAngle > 45) bending.push(rec);
+    else if (trunkFromVertical < 15) standing.push(rec);
+  }
+  if (standing.length < 6 && bending.length < 5) return { ok: false, reason: hidden > frames.length / 2 ? 'back-hidden' : 'not-bending', measures: null };
+  if (bending.length < 5) return { ok: false, reason: 'not-bending', measures: null };
+  if (standing.length < 6) return { ok: false, reason: 'not-standing', measures: null };
+
+  const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+  const shoulderW = med(standing.map((r) => Math.abs(r.ls[0] - r.rs[0])));
+  const hipW = med(standing.map((r) => Math.abs(r.lh[0] - r.rh[0])));
+  if (!(shoulderW > 10) || !(hipW > 10)) return { ok: false, reason: 'too-small', measures: null };
+
+  const shoulderDiff = med(standing.map((r) => Math.abs(r.ls[1] - r.rs[1]) / shoulderW));
+  const pelvisDiff = med(standing.map((r) => Math.abs(r.lh[1] - r.rh[1]) / hipW));
+  const trunkOffset = med(standing.map((r) => Math.abs(r.ms[0] - r.mh[0]) / shoulderW));
+  const bendAsym = med(bending.map((r) => {
+    const dl = dist(r.ls, r.lh), dr = dist(r.rs, r.rh);
+    const m = (dl + dr) / 2;
+    return m > 1 ? Math.abs(dl - dr) / m : 0;
+  }));
+
+  const level = (v, a, b) => v < a ? 'within' : (v < b ? 'mild' : 'marked');
+  const measures = {
+    shoulder: { value: +shoulderDiff.toFixed(3), level: level(shoulderDiff, 0.03, 0.07) },
+    pelvis: { value: +pelvisDiff.toFixed(3), level: level(pelvisDiff, 0.03, 0.07) },
+    offset: { value: +trunkOffset.toFixed(3), level: level(trunkOffset, 0.04, 0.10) },
+    bend: { value: +bendAsym.toFixed(3), level: level(bendAsym, 0.05, 0.12) },
+  };
+  const over = Object.values(measures).filter((m) => m.level !== 'within').length;
+  const verdict = over === 0 ? 'symmetric' : (over === 1 ? 'slight' : 'marked');
+  return { ok: true, reason: null, measures, verdict, counts: { standing: standing.length, bending: bending.length, frames: frames.length } };
+}
+
 export function __computeMetricsForTest(frames, ctx) {
   return computeMetrics(frames, ctx);
 }
@@ -1447,10 +1546,10 @@ function computeMetrics(frames, ctx) {
 
 /* ---- app.js ---- */
 /* app.js — UI flow for مِشية (gait analysis PWA) */
-import { analyze, loadModel, detectPose, interpret } from './gait.js';
+import { analyze, loadModel, detectPose, interpret, analyzePosture } from './gait.js';
 
 const $ = (id) => document.getElementById(id);
-const screens = ['home', 'setup', 'guide', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'about'];
+const screens = ['home', 'setup', 'guide', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'posture', 'about'];
 const stack = [];
 let current = 'home';
 
@@ -2496,6 +2595,111 @@ async function copySummary(r) {
 }
 
 
+
+/* ---------------- optional posture check (separate from walking) ---------------- */
+const POSTURE_TEXT = {
+  symmetric: 'لا نرى فرقاً بين الجانبين أكبر من دقة القياس في وقفتك أو في الانحناء. هذا لا يستبعد وجود انحناء بسيط؛ الفيديو لا يقيس انحناء العمود الفقري.',
+  slight: 'هناك فرق بسيط بين الجانبين في الوقوف أو في الانحناء، وهو قريب من دقة القياس ويستحق إعادة الفحص قبل أي استنتاج.',
+  marked: 'الفرق بين الجانبين في الوقوف أو الانحناء أكبر من دقة القياس ويتكرر في أكثر من قياس. هذا يستحق فحصاً سريرياً عند مختص عظام؛ الفيديو لا يشخّص انحناء العمود الفقري ولا يقيسه بالدرجات.',
+};
+const POSTURE_REASON = {
+  'no-pose': 'لم نتبيّن الجسم في الفيديو. صوّر من الخلف بحيث يظهر الظهر كامل.',
+  'back-hidden': 'الظهر غير واضح في معظم الإطارات: ملابس فضفاضة أو الشعر أو الإضاءة.',
+  'not-bending': 'لم نرَ انحناءً كافياً إلى الأمام. انحنِ حتى يقترب ظهرك من الأفقي وابقَ ثانيتين.',
+  'not-standing': 'لم نرَ وقوفاً كافياً قبل الانحناء. قف ثانيتين أولاً ثم انحنِ.',
+  'too-small': 'الشخص صغير جداً في الإطار؛ اقترب بالكاميرا.',
+};
+
+const postureState = { stream: null, rec: null, chunks: [] };
+
+async function postureCamera() {
+  if (postureState.stream) return;
+  try {
+    postureState.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false });
+    const v = $('posturePreview');
+    v.srcObject = postureState.stream;
+    await v.play();
+    $('postureMsg').hidden = true;
+    $('postureRecBtn').textContent = 'ابدأ التسجيل (8 ثوانٍ)';
+  } catch (e) {
+    $('postureMsg').hidden = false;
+    $('postureMsg').textContent = 'لا يمكن تشغيل الكاميرا هنا. استخدم اختيار فيديو من الجهاز.';
+  }
+}
+
+$('postureBtn').addEventListener('click', () => { show('posture'); });
+$('postureRecBtn').addEventListener('click', async () => {
+  if (!postureState.stream) { postureCamera(); return; }
+  if (postureState.rec && postureState.rec.state === 'recording') { postureState.rec.stop(); return; }
+  postureState.chunks = [];
+  const rec = new MediaRecorder(postureState.stream, pickMimeType() ? { mimeType: pickMimeType() } : undefined);
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) postureState.chunks.push(e.data); };
+  rec.onstop = () => {
+    $('postureRecBtn').textContent = 'ابدأ التسجيل (8 ثوانٍ)';
+    const blob = new Blob(postureState.chunks, { type: rec.mimeType || 'video/mp4' });
+    if (blob.size > 1000) runPosture(blob);
+  };
+  rec.start(200);
+  postureState.rec = rec;
+  $('postureRecBtn').textContent = 'إيقاف التسجيل';
+  $('postureBody').innerHTML = '<div class="card soft"><p class="hint" style="margin:0">قف ثانيتين ثم انحنِ ببطء…</p></div>';
+  setTimeout(() => { if (postureState.rec && postureState.rec.state === 'recording') postureState.rec.stop(); }, 9000);
+});
+$('posturePickBtn').addEventListener('click', () => $('postureFile').click());
+$('postureFile').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (f) runPosture(f);
+});
+
+async function runPosture(blob) {
+  if (postureState.stream) { postureState.stream.getTracks().forEach((t) => t.stop()); postureState.stream = null; }
+  $('postureBody').innerHTML = '<div class="card soft"><p class="hint" style="margin:0">جاري تحليل الوقوف والانحناء…</p></div>';
+  const url = URL.createObjectURL(blob);
+  const video = document.createElement('video');
+  video.playsInline = true; video.muted = true; video.preload = 'auto'; video.src = url;
+  try {
+    await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error('bad')); setTimeout(() => rej(new Error('timeout')), 15000); });
+    const r = await analyzePosture({ video });
+    renderPosture(r);
+  } catch (e) {
+    $('postureBody').innerHTML = `<div class="verdict bad"><h3>تعذّر تحليل هذا الفيديو</h3><p>جرّب فيديو أقصر، أو تأكد أن الظهر كامل داخل الإطار.</p></div>`;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function renderPosture(r) {
+  if (!r.ok) {
+    $('postureBody').innerHTML = `<div class="verdict bad"><h3>لم نُصدر نتيجة</h3>
+      <p>${POSTURE_REASON[r.reason] || 'الفيديو لا يسمح بقياس موثوق.'}</p>
+      <p>هذا رفض مقصود: نتيجة بلا أساس أسوأ من لا نتيجة.</p></div>`;
+    return;
+  }
+  const M = r.measures;
+  const row = (label, m) => `<div class="interp-row"><div class="k">${label}</div><div class="v">${(m.value * 100).toFixed(1)}%</div>
+    <div class="r">${m.level === 'within' ? 'داخل حدود القياس' : (m.level === 'mild' ? 'بسيط' : 'واضح')}</div>
+    <div class="s">${m.level === 'within' ? '<span class="chip ok">داخل الحد</span>' : '<span class="chip warn">فوق الحد</span>'}</div></div>`;
+  $('postureBody').innerHTML = `
+    <div class="verdict ${r.verdict === 'marked' ? 'bad' : 'ok'}"><h3>نتيجة فحص الوقوف والانحناء</h3><p>${POSTURE_TEXT[r.verdict]}</p></div>
+    <div class="card"><h3>القياسات</h3>
+      <div class="interp">
+        ${row('فرق ارتفاع الكتفين', M.shoulder)}
+        ${row('فرق ارتفاع الحوض', M.pelvis)}
+        ${row('انزياح الجذع جانبياً في الوقوف', M.offset)}
+        ${row('عدم التماثل في الانحناء', M.bend)}
+      </div>
+      <p class="hint" style="margin:8px 0 0">كل قياس نسبة مئوية من عرض الكتفين أو الحوض أو طول الجانب، والحدود التي يستخدمها التطبيق: 3% و7% لارتفاع الكتفين والحوض، و4% و10% لانزياح الجذع، و5% و12% للانحناء. هذه حدود اختارها التطبيق ولم تأتِ من دراسة.</p>
+    </div>
+    <div class="card soft"><h3>ما لا يفعله هذا الفحص</h3>
+      <ul class="plain">
+        <li>لا يشخّص انحناء العمود الفقري (جنف أو تقوّس)، ولا يستبعده.</li>
+        <li>لا يقيس زاوية كوب ولا أي درجة للانحناء.</li>
+        <li>لا يصلح كبديل عن فحص سريري أو أشعة.</li>
+      </ul>
+      <p class="hint" style="margin:8px 0 0">إن ظهرت نتيجة "نمط يستحق فحصاً" فاعرضها على مختص عظام. ولو كانت النتيجة متوازنة فلا تعتبرها شهادة سلامة.</p>
+    </div>
+    <p class="fine">هذا فحص منفصل عن تحليل المشي، ولا يُضاف إلى تقرير المشي.</p>`;
+}
 
 /* ---------------- opt-in on-device history ---------------- */
 const HIST_KEY = 'mishi.history.v1';
