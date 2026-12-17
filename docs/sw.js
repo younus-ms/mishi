@@ -3,7 +3,7 @@
  * versioned CDN and are cached on install, so after the first load the whole
  * pipeline runs with no network. Video never leaves the device either way.
  */
-const VERSION = 'mishi-v8';
+const VERSION = 'mishi-v13';
 const SHELL = [
   './',
   './index.html',
