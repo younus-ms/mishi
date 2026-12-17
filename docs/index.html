@@ -1651,6 +1651,7 @@ function renderResults(r) {
   parts.push(`<div class="actions">
     ${r.ok && r.replay ? '<button class="btn primary" id="replayBtn">إعادة المشاهدة مع الهيكل والأرقام</button>' : ''}
     <button class="btn ${r.ok && r.replay ? 'ghost' : 'primary'}" id="againBtn">تحليل فيديو آخر</button>
+    ${r.ok ? '<button class="btn ghost" id="reportBtn">إنشاء تقرير صورة (PNG)</button>' : ''}
     <button class="btn ghost" id="copyBtn">نسخ ملخص الأرقام</button>
   </div>
   <p class="fine">هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يغني عن تقييم مختص. الفيديو لم يُرفع إلى أي خادم.</p>`);
@@ -1660,6 +1661,133 @@ function renderResults(r) {
   const rb = $('replayBtn');
   if (rb) rb.addEventListener('click', () => openReplay(r));
   $('copyBtn').addEventListener('click', () => copySummary(r));
+  const rep = $('reportBtn');
+  if (rep) rep.addEventListener('click', () => shareReport(r));
+}
+
+/* ---------------- on-device session report (image) ---------------- */
+const FONT_STACK = '"Noto Kufi Arabic","Segoe UI",system-ui,-apple-system,sans-serif';
+
+function reportRows(r) {
+  const m = r.metrics, b = r.bands || {};
+  const rows = [];
+  const fmtv = (v, d, unit, band) => {
+    if (v === null || v === undefined || Number.isNaN(v)) return null;
+    const bd = (band === null || band === undefined || Number.isNaN(band)) ? '' : ` ± ${band.toFixed(d)}`;
+    return `${v.toFixed(d)}${bd} ${unit}`;
+  };
+  const push = (label, v) => { if (v) rows.push([label, v]); };
+  push('الإيقاع', fmtv(m.cadence, 0, 'خطوة/دقيقة', b.cadence));
+  push('زمن الخطوة', fmtv(m.stepTime, 2, 'ث', b.stepTime));
+  push('زمن الدورة', fmtv(m.strideTime, 2, 'ث', b.strideTime));
+  push('زمن الارتكاز', fmtv(m.stanceTime, 2, 'ث', b.stanceTime));
+  push('زمن التأرجح', fmtv(m.swingTime, 2, 'ث', b.swingTime));
+  push('سرعة المشي', fmtv(m.speed, 2, 'م/ث', b.speed));
+  push('طول الخطوة', fmtv(m.stepLength, 2, 'م', b.stepLength));
+  push('ميل الجذع', fmtv(m.trunk, 0, 'درجة', b.trunk));
+  push('زمن الخطوة اليسرى', fmtv(m.stepTimeL, 2, 'ث', null));
+  push('زمن الخطوة اليمنى', fmtv(m.stepTimeR, 2, 'ث', null));
+  if (m.asym !== null && m.asym !== undefined) push('الفرق بين الجانبين', `${Math.round(m.asym * 100)}%`);
+  return rows;
+}
+
+function makeReportCanvas(r) {
+  const W = 1080;
+  const pad = 64;
+  const rows = reportRows(r);
+  const cal = r.meta.calibration || { mode: 'none', confidence: 'none' };
+  const calLabel = cal.mode === 'ground' ? `مسافة أرضية ${fmt(cal.metres, 2)} م`
+    : cal.mode === 'height' ? `طول الشخص ${cal.heightCm} سم` : 'بدون معايرة';
+  const confLabel = { high: 'ثقة عالية', medium: 'ثقة متوسطة', low: 'ثقة منخفضة', none: 'لا توجد' }[cal.confidence] || 'لا توجد';
+  const cond = [
+    `اتجاه التصوير: ${r.view === 'side' ? 'جانبي' : 'أمامي'}`,
+    `مدة الفيديو: ${r.meta.duration} ث`,
+    `خطوات مكتشفة: ${r.meta.steps}`,
+    `معدل التحليل: ${r.meta.fps} إطار/ث`,
+    `المعايرة: ${calLabel} (${confLabel})`,
+  ];
+  const caveats = [
+    'أرقام تقديرية من فيديو هاتف واحد، وهامش الخطأ مذكور مع كل رقم.',
+    'لا يصدر التطبيق حكماً بأن المشي طبيعي أو غير طبيعي، ولا يستبعد أي حالة.',
+    'لا يقيس حركة المفاصل ولا ارتفاع أصابع القدم ولا تأرجح الذراعين.',
+    'المقارنة المفيدة هي مع قياس سابق لنفس الشخص بنفس إعداد التصوير.',
+  ];
+  const H = 300 + 130 + rows.length * 86 + 90 + cond.length * 52 + 80 + caveats.length * 52 + 190;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fbfaf7'; g.fillRect(0, 0, W, H);
+  g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'alphabetic';
+  const R = W - pad;
+
+  g.fillStyle = '#2f6b52'; g.fillRect(0, 0, W, 14);
+  g.fillStyle = '#1e1e1c'; g.font = `700 54px ${FONT_STACK}`;
+  g.fillText('مِشية — تقرير جلسة', R, 116);
+  const d = new Date();
+  const ds = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} — ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  g.fillStyle = '#6b6a63'; g.font = `400 32px ${FONT_STACK}`;
+  g.fillText(ds, R, 166);
+
+  // disclaimer band
+  g.fillStyle = '#f6e9d8';
+  g.beginPath(); g.roundRect(pad, 206, W - 2 * pad, 118, 20); g.fill();
+  g.fillStyle = '#8a4b12'; g.font = `700 34px ${FONT_STACK}`;
+  g.fillText('ليست تقريراً طبياً ولا تشخيصاً', R - 28, 258);
+  g.font = `400 28px ${FONT_STACK}`;
+  g.fillText('أداة معلوماتية تقديرية، لا تُغني عن تقييم مختص', R - 28, 300);
+
+  let y = 396;
+  for (const [k, v] of rows) {
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.roundRect(pad, y - 48, W - 2 * pad, 74, 16); g.fill();
+    g.fillStyle = '#3a3a38'; g.font = `400 31px ${FONT_STACK}`;
+    g.textAlign = 'right'; g.fillText(k, R - 26, y);
+    g.fillStyle = '#1e1e1c'; g.font = `600 31px ${FONT_STACK}`;
+    g.textAlign = 'left'; g.fillText(v, pad + 26, y);
+    y += 86;
+  }
+  g.textAlign = 'right';
+
+  y += 18;
+  g.fillStyle = '#1e1e1c'; g.font = `700 36px ${FONT_STACK}`;
+  g.fillText('ظروف الفيديو والمعايرة', R, y);
+  y += 52;
+  g.fillStyle = '#4a4a45'; g.font = `400 29px ${FONT_STACK}`;
+  for (const line of cond) { g.fillText('• ' + line, R, y); y += 52; }
+
+  y += 24;
+  g.fillStyle = '#1e1e1c'; g.font = `700 36px ${FONT_STACK}`;
+  g.fillText('ما لا يفعله هذا التقرير', R, y);
+  y += 52;
+  g.fillStyle = '#4a4a45'; g.font = `400 29px ${FONT_STACK}`;
+  for (const line of caveats) { g.fillText('• ' + line, R, y); y += 52; }
+
+  y += 26;
+  g.fillStyle = '#8a8577'; g.font = `400 26px ${FONT_STACK}`;
+  g.fillText('الفيديو لم يُرفع إلى أي خادم، والتحليل جرى على هذا الجهاز.', R, y);
+  return c;
+}
+
+async function shareReport(r) {
+  const btn = $('reportBtn');
+  const c = makeReportCanvas(r);
+  const name = `mishi-report-${new Date().toISOString().slice(0, 10)}.png`;
+  const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+  if (!blob) return;
+  const file = new File([blob], name, { type: 'image/png' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'تقرير مِشية' });
+      if (btn) btn.textContent = 'تم إنشاء التقرير';
+      return;
+    }
+  } catch (e) { /* user cancelled or share unavailable: fall through to download */ }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  if (btn) btn.textContent = 'تم تنزيل التقرير';
 }
 
 async function copySummary(r) {
@@ -1905,7 +2033,7 @@ const params = new URLSearchParams(location.search);
 if (params.get('demo') === '1') {
   document.documentElement.dataset.demo = '1';
 }
-window.__gait = { state, show, runAnalysis, renderResults, gate };
+window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas };
 
 </script>
 </body>
