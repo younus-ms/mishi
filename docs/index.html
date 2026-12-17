@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbfaf7">
+<title>مِشية — تحليل المشي من فيديو</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<style>
+:root{
+  --paper:#fbfaf7;
+  --ink:#1c1b18;
+  --muted:#6f6a5d;
+  --line:#e2ded2;
+  --card:#ffffff;
+  --soft:#f3f1ea;
+  --accent:#2f6b52;
+  --accent-ink:#ffffff;
+  --warn:#a8622a;
+  --warn-bg:#fbf1e8;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--paper);color:var(--ink)}
+body{
+  font-family:"SF Arabic","Geeza Pro","Noto Sans Arabic",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  font-size:16px;line-height:1.65;-webkit-text-size-adjust:100%;
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.topbar{
+  position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;
+  padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
+  background:rgba(251,250,247,.92);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line);
+}
+.brand{font-weight:700;font-size:17px;letter-spacing:.2px}
+.icon-btn{
+  border:1px solid var(--line);background:var(--card);border-radius:10px;
+  width:34px;height:34px;font-size:20px;line-height:1;color:var(--ink);
+}
+.net{margin-inline-start:auto;font-size:12px;color:var(--warn);background:var(--warn-bg);
+  border:1px solid #ecd9c6;border-radius:999px;padding:2px 10px}
+main{max-width:640px;margin:0 auto;padding:18px 16px 40px}
+.screen h1{font-size:27px;line-height:1.35;margin:8px 0 12px;font-weight:700}
+.screen h2{font-size:22px;margin:6px 0 10px}
+.screen h3{font-size:16px;margin:0 0 8px}
+.lead{color:#3d3a33;margin:0 0 18px}
+.fine{font-size:13px;color:var(--muted);margin:14px 0 0}
+.hint{font-size:13px;color:var(--muted);margin:6px 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:0 0 14px}
+.card.soft{background:var(--soft);border-color:transparent}
+.row{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.row:last-child{border-bottom:0;padding-bottom:0}
+.row .k{flex:0 0 88px;color:var(--muted)}
+.row .v{flex:1}
+.actions{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+.btn{
+  appearance:none;border-radius:14px;padding:15px 18px;font-size:16px;font-weight:600;
+  font-family:inherit;border:1px solid transparent;background:var(--card);color:var(--ink);
+}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.ghost{background:transparent;border-color:var(--line);color:#3d3a33;font-weight:500}
+.btn:disabled{opacity:.45}
+.field{margin-bottom:18px}
+.field:last-child{margin-bottom:0}
+.field label{display:block;font-weight:600;margin-bottom:8px;font-size:15px}
+input[type=number]{
+  width:100%;padding:13px 14px;font-size:17px;font-family:inherit;
+  border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);
+}
+.segmented{display:flex;background:var(--soft);border-radius:12px;padding:4px;gap:4px}
+.seg{flex:1;border:0;background:transparent;padding:11px 8px;border-radius:9px;font-family:inherit;font-size:15px;color:#4a463c}
+.seg.active{background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600;color:var(--ink)}
+.checklist,.plain{margin:0;padding-inline-start:18px}
+.checklist li,.plain li{margin-bottom:7px;font-size:14.5px}
+.diagram{width:100%;height:auto;margin-top:12px;display:block}
+.viewer{
+  position:relative;width:100%;aspect-ratio:3/4;background:#111;border-radius:18px;overflow:hidden;
+}
+.viewer video{width:100%;height:100%;object-fit:cover;display:block}
+.frame-guide{
+  position:absolute;inset:8% 12%;border:2px dashed rgba(255,255,255,.55);border-radius:12px;pointer-events:none;
+}
+.rec-dot{
+  position:absolute;top:12px;inset-inline-start:12px;width:12px;height:12px;border-radius:50%;
+  background:#e2533f;box-shadow:0 0 0 4px rgba(226,83,63,.25);
+}
+.viewer-msg{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:#e9e5da;font-size:14px;text-align:center;padding:24px;
+}
+.progress{height:8px;background:var(--soft);border-radius:999px;overflow:hidden;margin:16px 0}
+.progress .bar{height:100%;width:0;background:var(--accent);transition:width .25s}
+.stage{font-size:14px;color:#3d3a33;margin:0}
+/* results */
+.verdict{border-radius:var(--radius);padding:16px;margin-bottom:14px;font-size:14.5px}
+.verdict.ok{background:#eef4ef;border:1px solid #d5e3d8}
+.verdict.bad{background:var(--warn-bg);border:1px solid #ecd9c6}
+.verdict h3{margin-bottom:6px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.metric{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 13px}
+.metric .name{font-size:13px;color:var(--muted);margin-bottom:4px}
+.metric .val{font-size:22px;font-weight:700;line-height:1.2}
+.metric .val small{font-size:13px;font-weight:500;color:var(--muted)}
+.metric .band{font-size:11.5px;color:var(--muted);margin-top:3px}
+.metric.wide{grid-column:1 / -1}
+.flag{background:var(--warn-bg);border:1px solid #ecd9c6;border-radius:14px;padding:14px;margin-bottom:12px}
+.flag h3{color:#7d4519;margin-bottom:6px}
+.flag p{margin:0 0 6px;font-size:14px}
+.meta{font-size:12.5px;color:var(--muted);margin:10px 0 0}
+.meta span{display:inline-block;margin-inline-end:12px}
+ul.notmeasured{font-size:13.5px;color:#4a463c;margin:6px 0 0;padding-inline-start:18px}
+.viewer-msg[hidden]{display:none}
+
+/* replay */
+.replay-stage{position:relative;width:100%;aspect-ratio:3/4;background:#111;border-radius:18px;overflow:hidden;margin-bottom:12px}
+.replay-stage video{width:100%;height:100%;object-fit:contain;display:block}
+.replay-stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.hud{position:absolute;top:10px;inset-inline-start:10px;background:rgba(17,17,17,.62);color:#f4f1e8;
+  border-radius:12px;padding:8px 10px;font-size:11.5px;line-height:1.5;min-width:150px;backdrop-filter:blur(4px)}
+.hud-step{font-weight:700;font-size:12.5px;margin-bottom:4px}
+.hud-row{display:flex;justify-content:space-between;gap:10px}
+.hud-row b{font-weight:600}
+.transport{display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.tbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--card);border-radius:11px;
+  padding:9px 12px;font-family:inherit;font-size:13.5px;color:var(--ink)}
+.tbtn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.rates{display:flex;gap:6px}
+.rates .rate{min-width:56px}
+.scrub-label{display:block;font-size:13px;color:var(--muted);margin:6px 0 2px}
+input[type=range]{width:100%;accent-color:#2f6b52}
+/* HUD as a bottom strip so it never covers the walker's head */
+.hud{top:auto;bottom:10px;inset-inline-start:10px;inset-inline-end:10px;min-width:0;
+  display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:11px;padding:7px 9px}
+.hud-step{grid-column:1 / -1;margin-bottom:2px;font-size:12px}
+.hud-row{display:flex;justify-content:space-between;gap:6px}
+
+</style>
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <button class="icon-btn" id="backBtn" aria-label="رجوع" hidden>›</button>
+  <div class="brand">مِشية</div>
+  <div class="net" id="netBadge" hidden>بدون إنترنت</div>
+</header>
+
+<main id="main">
+
+  <!-- 1. home -->
+  <section class="screen" id="screen-home">
+    <h1>حلّل مشيتك من فيديو<br>على هاتفك</h1>
+    <p class="lead">تصوّر نفسك تمشي عشر خطوات، ويقرأ التطبيق الإيقاع وزمن الخطوة والسرعة من الفيديو. كل الحساب يحدث داخل هاتفك، والفيديو لا يُرفع إلى أي مكان.</p>
+
+    <div class="card soft">
+      <div class="row"><span class="k">ما يقيسه</span><span class="v">الإيقاع، زمن الخطوة، الارتكاز والتأرجح، السرعة وطول الخطوة (بعد المعايرة)، ميل الجذع، الفرق بين الجانبين</span></div>
+      <div class="row"><span class="k">ما لا يقيسه</span><span class="v">ارتفاع أصابع القدم، عرض قاعدة المشي، تأرجح الذراعين، وأي تشخيص</span></div>
+    </div>
+
+    <div class="actions">
+      <button class="btn primary" id="startBtn">ابدأ التحليل</button>
+      <button class="btn ghost" id="aboutBtn">ما يقيسه التطبيق وما لا يقيسه</button>
+    </div>
+
+    <p class="fine">هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يقدّم تشخيصاً. الأرقام تقديرية وتعتمد على طريقة التصوير.</p>
+  </section>
+
+  <!-- 2. setup -->
+  <section class="screen" id="screen-setup" hidden>
+    <h2>قبل التصوير</h2>
+    <p class="lead">دقة الأرقام تعتمد على الإعداد أكثر من أي شيء آخر. دقيقتان هنا تفرق كثيراً.</p>
+
+    <div class="card">
+      <div class="field">
+        <label>اتجاه التصوير</label>
+        <div class="segmented" id="viewChoice">
+          <button class="seg active" data-view="side">جانبي</button>
+          <button class="seg" data-view="front">أمامي</button>
+        </div>
+        <p class="hint" id="viewHint">الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع.</p>
+      </div>
+
+      <div class="field">
+        <label for="heightInput">طول الشخص (سم)</label>
+        <input id="heightInput" type="number" inputmode="numeric" min="100" max="220" step="1" placeholder="مثال: 172">
+        <p class="hint">يُستخدم لتحويل البكسل إلى سنتيمترات. بدونه تظهر المقاييس الزمنية فقط.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>إعداد الكاميرا</h3>
+      <ul class="checklist">
+        <li>ضع الهاتف على حامل أو شيء ثابت، في ارتفاع الوسط تقريباً.</li>
+        <li>مسار مستقيم مستوٍ بطول 6–8 أمتار على الأقل.</li>
+        <li>الجسم كامل داخل الإطار من الرأس إلى القدمين طوال المشي.</li>
+        <li>في العرض الجانبي: اجعل الشخص يمشي موازياً للكاميرا ويمرّ أمامها.</li>
+        <li>في العرض الأمامي: يمشي نحو الكاميرا أو بعيداً عنها.</li>
+        <li>إضاءة جيدة، وملابس تسمح برؤية القدمين، وخلفية غير مزدحمة.</li>
+        <li>سجّل 6–10 ثوانٍ من المشي المنتظم، بدون بداية أو نهاية أو التفاف.</li>
+      </ul>
+      <svg viewBox="0 0 320 120" class="diagram" role="img" aria-label="رسم توضيحي: هاتف على حامل على الجانب ومسار مشي مستقيم">
+        <line x1="20" y1="100" x2="300" y2="100" stroke="#cfcabc" stroke-width="2"/>
+        <line x1="30" y1="92" x2="30" y2="104" stroke="#cfcabc" stroke-width="2"/>
+        <line x1="290" y1="92" x2="290" y2="104" stroke="#cfcabc" stroke-width="2"/>
+        <text x="160" y="116" text-anchor="middle" font-size="9" fill="#8a8577">6–8 متر</text>
+        <rect x="150" y="40" width="14" height="26" rx="3" fill="#2f6b52"/>
+        <line x1="157" y1="66" x2="157" y2="100" stroke="#2f6b52" stroke-width="2"/>
+        <circle cx="157" cy="34" r="8" fill="none" stroke="#2f6b52" stroke-width="1.5"/>
+        <g stroke="#8a8577" stroke-width="2" fill="none">
+          <circle cx="70" cy="52" r="6"/><line x1="70" y1="58" x2="70" y2="80"/><line x1="70" y1="80" x2="62" y2="98"/><line x1="70" y1="80" x2="80" y2="98"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="actions">
+      <button class="btn primary" id="toCaptureBtn">متابعة إلى التصوير</button>
+    </div>
+  </section>
+
+  <!-- 3. capture -->
+  <section class="screen" id="screen-capture" hidden>
+    <h2>التصوير</h2>
+    <div class="viewer">
+      <video id="preview" playsinline muted></video>
+      <div class="frame-guide" aria-hidden="true"></div>
+      <div class="rec-dot" id="recDot" hidden></div>
+      <div class="viewer-msg" id="viewerMsg">الكاميرا غير مفعّلة بعد</div>
+    </div>
+    <p class="hint" id="captureHint">ضع الهاتف على حامل، وتأكد أن الجسم كامل داخل الإطار.</p>
+    <div class="actions">
+      <button class="btn primary" id="recordBtn">تشغيل الكاميرا</button>
+      <button class="btn ghost" id="pickBtn">اختيار فيديو من الجهاز</button>
+      <input type="file" id="fileInput" accept="video/*" hidden>
+    </div>
+    <p class="fine">التسجيل يبقى داخل الجهاز. لا يُرسل أي فيديو إلى خادم.</p>
+  </section>
+
+  <!-- 4. processing -->
+  <section class="screen" id="screen-processing" hidden>
+    <h2>جاري التحليل</h2>
+    <div class="progress"><div class="bar" id="bar"></div></div>
+    <p class="stage" id="stageText">تحميل نموذج تحليل الحركة…</p>
+    <p class="fine" id="procMeta"></p>
+    <div class="actions">
+      <button class="btn ghost" id="cancelBtn">إلغاء</button>
+    </div>
+  </section>
+
+  <!-- 5. results -->
+  <section class="screen" id="screen-results" hidden>
+    <div id="resultBody"></div>
+  </section>
+
+
+  <!-- 5b. replay -->
+  <section class="screen" id="screen-replay" hidden>
+    <h2>إعادة المشاهدة</h2>
+    <p class="hint">الهيكل والأرقام مرتبطة بلحظتها في الفيديو. الأرقام التي تظهر بلا وحدة سببها أن الفيديو غير معاير.</p>
+
+    <div class="replay-stage" id="replayStage">
+      <video id="replayVideo" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="hud" id="hud">
+        <div class="hud-step" id="hudStep">الخطوة —</div>
+        <div class="hud-row"><span>الإيقاع</span><b id="hudCadence" dir="ltr">—</b></div>
+        <div class="hud-row"><span>زمن آخر خطوة</span><b id="hudStepTime" dir="ltr">—</b></div>
+        <div class="hud-row"><span>ميل الجذع</span><b id="hudTrunk" dir="ltr">—</b></div>
+        <div class="hud-row"><span>يمين / يسار</span><b id="hudLR" dir="ltr">—</b></div>
+      </div>
+    </div>
+
+    <div class="transport">
+      <button class="tbtn" id="playBtn">تشغيل</button>
+      <div class="rates" id="rates">
+        <button class="tbtn rate" data-rate="0.25">0.25×</button>
+        <button class="tbtn rate" data-rate="0.5">0.5×</button>
+        <button class="tbtn rate active" data-rate="1">1×</button>
+      </div>
+    </div>
+    <div class="transport">
+      <button class="tbtn" id="skelBtn">الهيكل: ظاهر</button>
+      <button class="tbtn" id="numBtn">الأرقام: ظاهرة</button>
+    </div>
+
+    <label class="scrub-label" for="stepRange">القفز إلى خطوة</label>
+    <input type="range" id="stepRange" min="0" max="0" value="0" step="1">
+    <p class="hint" id="stepLabel">—</p>
+
+    <div class="actions">
+      <button class="btn primary" id="backToResults">رجوع إلى الملخص</button>
+    </div>
+    <p class="fine">الفيديو لا يُرفع ولا يُخزَّن. هذه إعادة عرض لقياسات، وليست تشخيصاً.</p>
+  </section>
+
+  <!-- 6. about -->
+  <section class="screen" id="screen-about" hidden>
+    <h2>ما يقيسه التطبيق وما لا يقيسه</h2>
+    <p class="lead">هذه قائمة صريحة، مبنية على ما تدعمه الدراسات المنشورة. ما ليس هنا لم نستطع قياسه بدقة كافية من فيديو هاتف واحد.</p>
+
+    <div class="card">
+      <h3>يقيسه بثقة معقولة</h3>
+      <ul class="plain">
+        <li><b>الإيقاع</b> (خطوة/دقيقة) — أدق مقياس من فيديو، والخطأ المنشور أقل من 1%.</li>
+        <li><b>زمن الخطوة وزمن الدورة</b> — خطأ في حدود 0.01–0.02 ثانية في الدراسات.</li>
+        <li><b>زمن الارتكاز والتأرجح</b> — أقل دقة من الزمن الكلي، ويحتاج رؤية القدمين.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>يقيسه بشرط</h3>
+      <ul class="plain">
+        <li><b>السرعة وطول الخطوة</b> — يحتاج طول الشخص ومساراً جانبياً؛ الخطأ في الدراسات 7–10%.</li>
+        <li><b>ميل الجذع</b> — من العرض الجانبي فقط، بخطأ نحو درجتين.</li>
+        <li><b>الفرق بين الجانبين</b> — يُعرض كاتجاه لا كنسبة دقيقة؛ خطأ القياس يقارب حجم الفرق نفسه.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>لا يقيسه</h3>
+      <ul class="plain">
+        <li>ارتفاع أصابع القدم عن الأرض — يحتاج دقة ملليمترية.</li>
+        <li>عرض قاعدة المشي بالسنتيمتر، وتأرجح الذراعين.</li>
+        <li>أي نسبة "تماثل" مئوية، أو درجة خطر سقوط، أو تشخيص.</li>
+      </ul>
+    </div>
+
+    <div class="card soft">
+      <h3>حدود مهمة</h3>
+      <ul class="plain">
+        <li>البكسل وحده لا يعطي سنتيمترات: كل مقياس مكاني يحتاج طول الشخص أو مسافة معروفة.</li>
+        <li>حركة الكاميرا أو ابتعاد الشخص عنها يزيد الخطأ.</li>
+        <li>الأرقام للمقارنة مع قياس سابق لنفس الشخص أكثر منها قيماً مطلقة.</li>
+        <li>التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يغني عن تقييم مختص.</li>
+      </ul>
+    </div>
+
+    <div class="actions">
+      <button class="btn primary" id="aboutBack">رجوع</button>
+    </div>
+  </section>
+
+</main>
+
+<script type="module">
+/* gait.js — on-device gait analysis engine (MediaPipe Pose Landmarker)
+ *
+ * Design notes (see build notes, §5):
+ *  - Record first, analyse the file in a second pass. Browser inference on a
+ *    mid-range Android is far below real time, so live analysis would drop frames
+ *    silently. Here we sample the file at a measured, honest rate and report it.
+ *  - Every temporal metric derives from heel / foot-index landmarks (29..32),
+ *    which is why this stack was chosen over 17-keypoint models.
+ *  - Spatial metrics need a scale reference: the subject's height.
+ *  - If quality gates fail we return a refusal with reasons, never a number.
+ */
+
+import { PoseLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs';
+
+const L = {
+  nose: 0,
+  lShoulder: 11, rShoulder: 12,
+  lHip: 23, rHip: 24,
+  lKnee: 25, rKnee: 26,
+  lAnkle: 27, rAnkle: 28,
+  lHeel: 29, rHeel: 30,
+  lToe: 31, rToe: 32,
+};
+
+let landmarker = null;
+let loadedVariant = null;
+
+/* Assets come from the versioned CDN so the repository stays text-only and the
+ * service worker can cache them for offline use after the first load. */
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0';
+const FILESET = {
+  wasmLoaderPath: CDN + '/wasm/vision_wasm_internal.js',
+  wasmBinaryPath: CDN + '/wasm/vision_wasm_internal.wasm',
+};
+const MODELS = {
+  lite: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+  full: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task',
+};
+
+export async function loadModel(variant = 'lite', onStatus = () => {}) {
+  if (landmarker && loadedVariant === variant) return landmarker;
+  onStatus('loading-model');
+  const modelPath = MODELS[variant] || MODELS.lite;
+
+  const create = (delegate) => PoseLandmarker.createFromOptions(FILESET, {
+    baseOptions: { modelAssetPath: modelPath, delegate },
+    runningMode: 'VIDEO',
+    numPoses: 1,
+    minPoseDetectionConfidence: 0.5,
+    minPosePresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+  });
+
+  let forced = (typeof window !== 'undefined' && window.GAIT_DELEGATE) || null;
+  if (!forced && typeof location !== 'undefined') {
+    const q = new URLSearchParams(location.search);
+    if (q.get('delegate') === 'cpu') forced = 'CPU';
+  }
+  try {
+    landmarker = await create(forced || 'GPU');
+  } catch (err) {
+    console.warn('GPU delegate failed, falling back to CPU', err);
+    landmarker = await create('CPU');
+  }
+  loadedVariant = variant;
+  landmarker.__delegate = forced || 'GPU';
+  onStatus('model-ready');
+  return landmarker;
+}
+
+function seekTo(video, t) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      video.removeEventListener('seeked', finish);
+      resolve();
+    };
+    video.addEventListener('seeked', finish);
+    video.currentTime = Math.min(t, Math.max(0, (video.duration || 0) - 0.001));
+    // safety net for browsers that swallow the event
+    setTimeout(finish, 800);
+  });
+}
+
+function median(a) {
+  if (!a.length) return NaN;
+  const b = [...a].sort((x, y) => x - y);
+  const m = b.length >> 1;
+  return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+}
+const mean = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+let ctxRetried = false;
+export async function analyze({ video, view, heightCm, maxDuration = Infinity, onProgress = () => {}, onStage = () => {} }) {
+  const model = await loadModel('lite', onStage);
+  const W = video.videoWidth;
+  const H = video.videoHeight;
+  const duration = Math.min(video.duration, maxDuration);
+  if (!W || !H || !isFinite(duration) || duration < 1) {
+    throw new Error('video-unreadable');
+  }
+
+  // Adaptive sampling: start at 30 fps, measure the real cost of seek+inference
+  // on this device after six frames, and slow down if the budget is at risk.
+  // Timestamps advance with the video clock so MediaPipe's tracking stays valid.
+  const t0 = performance.now();
+  let t = 0;
+  let step = 1 / 30;
+  let processed = 0;
+  let costSum = 0;
+  let mediaClock = 0;
+  const frames = [];
+
+  while (t < duration - step * 0.5) {
+    await seekTo(video, t);
+    const c0 = performance.now();
+    mediaClock += Math.max(1, Math.round(step * 1000));
+    const res = model.detectForVideo(video, mediaClock);
+    costSum += performance.now() - c0;
+    processed++;
+    const lm = res && res.landmarks && res.landmarks[0];
+    if (lm) {
+      const pick = {};
+      for (const [name, idx] of Object.entries(L)) {
+        const p = lm[idx];
+        pick[name] = { x: p.x * W, y: p.y * H, v: p.visibility ?? 1 };
+      }
+      // full landmark set, kept in normalized coordinates for the replay overlay
+      const all = lm.map((q) => [q.x, q.y, q.visibility ?? 1]);
+      frames.push({ t: video.currentTime, p: pick, all });
+    }
+    if (processed === 6) {
+      const avg = costSum / 6;
+      if (avg > 300) step = 1 / 10;
+      else if (avg > 150) step = 1 / 15;
+      else if (avg > 90) step = 1 / 20;
+    }
+    onProgress(0.05 + 0.75 * Math.min(1, t / duration));
+    t += step;
+  }
+  const perFrameMs = Math.round(costSum / Math.max(1, processed));
+  if (perFrameMs > 400 && model.__delegate === 'GPU' && !ctxRetried) {
+    ctxRetried = true;
+    landmarker = null;
+    window.GAIT_DELEGATE = 'CPU';
+    return analyze({ video, view, heightCm, maxDuration, onProgress, onStage });
+  }
+  const targetFps = Math.round(1 / step);
+  const wall = (performance.now() - t0) / 1000;
+
+  if (frames.length < 10) throw new Error('no-pose');
+  if (typeof window !== 'undefined') {
+    window.__series = frames.map((f) => ({
+      t: +f.t.toFixed(3),
+      lh: +f.p.lHeel.y.toFixed(1), rh: +f.p.rHeel.y.toFixed(1),
+      lv: +(f.p.lHeel.v ?? 0).toFixed(2), rv: +(f.p.rHeel.v ?? 0).toFixed(2),
+      lt: +f.p.lToe.y.toFixed(1), rt: +f.p.rToe.y.toFixed(1),
+      hip: +(((f.p.lHip.x + f.p.rHip.x) / 2)).toFixed(1),
+      nose: +f.p.nose.y.toFixed(1),
+    }));
+  }
+
+  onProgress(0.82);
+  const metrics = computeMetrics(frames, { W, H, view, heightCm, targetFps, perFrameMs, duration });
+  metrics.meta.wallSeconds = +wall.toFixed(1);
+  onProgress(0.95);
+  return metrics;
+}
+
+/* ------------------------------------------------------------------ */
+
+function fillNaN(a) {
+  const b = a.slice();
+  let last = null;
+  for (let i = 0; i < b.length; i++) if (isFinite(b[i])) { last = b[i]; break; }
+  for (let i = 0; i < b.length; i++) {
+    if (isFinite(b[i])) { last = b[i]; continue; }
+    let j = i + 1;
+    while (j < b.length && !isFinite(b[j])) j++;
+    const next = j < b.length ? b[j] : last;
+    if (last === null) { b[i] = next; continue; }
+    if (next === null) { b[i] = last; continue; }
+    const span = j - i + 1;
+    b[i] = last + (next - last) * (1 / span);
+  }
+  return b;
+}
+
+function smooth(a, k = 2) {
+  return a.map((_, i) => {
+    let s = 0, n = 0;
+    for (let j = Math.max(0, i - k); j <= Math.min(a.length - 1, i + k); j++) { s += a[j]; n++; }
+    return s / n;
+  });
+}
+
+function pct(a, p) {
+  const b = [...a].sort((x, y) => x - y);
+  const i = Math.min(b.length - 1, Math.max(0, Math.round((b.length - 1) * p)));
+  return b[i];
+}
+
+function footSeries(frames, side) {
+  const heel = side === 'l' ? 'lHeel' : 'rHeel';
+  const toe = side === 'l' ? 'lToe' : 'rToe';
+  const ys = [], vis = [];
+  for (const f of frames) {
+    const a = f.p[heel], b = f.p[toe];
+    const av = a && a.v > 0.35, bv = b && b.v > 0.35;
+    let y = NaN;
+    if (av && bv) y = Math.max(a.y, b.y);
+    else if (av) y = a.y;
+    else if (bv) y = b.y;
+    ys.push(y);
+    vis.push(av || bv);
+  }
+  return { ys, vis };
+}
+
+/* Ground contact from the two feet relative to each other: whichever foot is
+ * lower is carrying weight, and a foot counts as "on the ground" while it stays
+ * within a small lift threshold of that support level. Robust to camera
+ * distance because it never uses absolute pixel positions. */
+function contacts(frames, yl, yr, liftThr, minRun = 2) {
+  const n = frames.length;
+  // Each foot has its own baseline: in a side view the near foot always sits
+  // lower in the image than the far one, so a shared ground line would keep one
+  // foot permanently "in contact".
+  const base = { l: pct(yl, 0.90), r: pct(yr, 0.90) };
+  const on = { l: new Array(n).fill(false), r: new Array(n).fill(false) };
+  for (let i = 0; i < n; i++) {
+    on.l[i] = yl[i] >= base.l - liftThr;
+    on.r[i] = yr[i] >= base.r - liftThr;
+  }
+  const debounce = (arr) => {
+    const out = arr.slice();
+    let i = 0;
+    while (i < out.length) {
+      let j = i;
+      while (j < out.length && out[j] === out[i]) j++;
+      if (j - i < minRun) for (let k = i; k < j; k++) out[k] = i > 0 ? out[i - 1] : out[j];
+      i = j;
+    }
+    return out;
+  };
+  on.l = debounce(on.l);
+  on.r = debounce(on.r);
+  const events = { l: [], r: [] };
+  for (const side of ['l', 'r']) {
+    const arr = on[side];
+    for (let i = 1; i < n; i++) {
+      if (!arr[i - 1] && arr[i]) events[side].push({ type: 'strike', t: frames[i].t, i });
+      if (arr[i - 1] && !arr[i]) events[side].push({ type: 'toeoff', t: frames[i].t, i });
+    }
+  }
+  return { on, events };
+}
+
+function computeMetrics(frames, ctx) {
+  const { W, H, view, heightCm, targetFps, perFrameMs, duration } = ctx;
+
+  const heightsPx = frames.map((f) => {
+    const nose = f.p.nose;
+    const feet = [f.p.lHeel, f.p.rHeel, f.p.lToe, f.p.rToe].filter((p) => p && p.v > 0.35);
+    if (!nose || nose.v < 0.35 || !feet.length) return NaN;
+    return Math.max(...feet.map((p) => p.y)) - nose.y;
+  }).filter(isFinite);
+  const subjectPx = median(heightsPx);
+
+  const series = { l: footSeries(frames, 'l'), r: footSeries(frames, 'r') };
+  const visFrac = (side) => series[side].vis.filter(Boolean).length / series[side].vis.length;
+  const visOK = Math.min(visFrac('l'), visFrac('r'));
+
+  const yl = smooth(fillNaN(series.l.ys), 2);
+  const yr = smooth(fillNaN(series.r.ys), 2);
+  const liftThr = Math.max(4, subjectPx * 0.04);
+  const { events } = contacts(frames, yl, yr, liftThr);
+
+  const strikes = [...events.l.filter((e) => e.type === 'strike').map((e) => ({ ...e, side: 'l' })),
+                   ...events.r.filter((e) => e.type === 'strike').map((e) => ({ ...e, side: 'r' }))]
+    .sort((a, b) => a.t - b.t);
+  const seq = [];
+  for (const e of strikes) {
+    const prev = seq[seq.length - 1];
+    if (prev && prev.side === e.side && e.t - prev.t < 0.45) continue;
+    seq.push(e);
+  }
+
+  const stepTimes = [];
+  for (let i = 1; i < seq.length; i++) {
+    const d = seq[i].t - seq[i - 1].t;
+    if (d > 0.2 && d < 1.2) stepTimes.push(d);
+  }
+
+  const stanceBy = { l: [], r: [] };
+  const strideBy = { l: [], r: [] };
+  for (const side of ['l', 'r']) {
+    const ev = events[side];
+    for (let i = 0; i < ev.length - 1; i++) {
+      if (ev[i].type === 'strike' && ev[i + 1].type === 'toeoff') {
+        const d = ev[i + 1].t - ev[i].t;
+        if (d > 0.1 && d < 1.5) stanceBy[side].push(d);
+      }
+    }
+    const st = ev.filter((e) => e.type === 'strike');
+    for (let i = 1; i < st.length; i++) {
+      const d = st[i].t - st[i - 1].t;
+      if (d > 0.5 && d < 3.2) strideBy[side].push(d);
+    }
+  }
+
+  const meanStep = mean(stepTimes);
+  const cadence = 60 / meanStep;
+  const stride = mean([...strideBy.l, ...strideBy.r]);
+  const stanceRaw = mean([...stanceBy.l, ...stanceBy.r]);
+  const stanceFrac = (isFinite(stanceRaw) && isFinite(stride) && stride > 0) ? stanceRaw / stride : NaN;
+  const stance = (stanceFrac > 0.45 && stanceFrac < 0.78) ? stanceRaw : null;
+
+  const heightM = heightCm ? heightCm / 100 : null;
+  const mPerPx = (heightM && subjectPx > 0) ? (heightM * 0.93) / subjectPx : null;
+
+  let speed = null;
+  if (view === 'side' && mPerPx) {
+    const pts = frames.map((f) => {
+      const l = f.p.lHip, r = f.p.rHip;
+      if (!l || !r || l.v < 0.35 || r.v < 0.35) return null;
+      return [(l.x + r.x) / 2, f.t];
+    }).filter(Boolean);
+    if (pts.length > 10) {
+      const mt = mean(pts.map((p) => p[1]));
+      const mx = mean(pts.map((p) => p[0]));
+      let num = 0, den = 0;
+      for (const [x, t] of pts) { num += (t - mt) * (x - mx); den += (t - mt) ** 2; }
+      const slope = den ? num / den : 0;
+      const v = Math.abs(slope) * mPerPx;
+      if (v > 0.3 && v < 2.5) speed = v;
+    }
+  }
+  const stepLength = (speed && meanStep) ? speed * meanStep : null;
+
+  let trunk = null;
+  if (view === 'side') {
+    const angles = frames.map((f) => {
+      const sl = f.p.lShoulder, sr = f.p.rShoulder, hl = f.p.lHip, hr = f.p.rHip;
+      if (!sl || !sr || !hl || !hr) return NaN;
+      if (sl.v < 0.4 || sr.v < 0.4 || hl.v < 0.4 || hr.v < 0.4) return NaN;
+      const sx = (sl.x + sr.x) / 2, sy = (sl.y + sr.y) / 2;
+      const hx = (hl.x + hr.x) / 2, hy = (hl.y + hr.y) / 2;
+      return Math.abs(Math.atan2(sx - hx, -(sy - hy)) * 180 / Math.PI);
+    }).filter(isFinite);
+    if (angles.length > 10) trunk = mean(angles);
+  }
+
+  const stepL = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'l'));
+  const stepR = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'r'));
+  const asym = (isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
+    ? Math.abs(stepL - stepR) / ((stepL + stepR) / 2) : null;
+
+  const problems = [];
+  if (seq.length < 6) problems.push('steps');
+  if (!(subjectPx > H * 0.18)) problems.push('too-small');
+  if (visOK < 0.5) problems.push('feet-hidden');
+  if (targetFps < 10) problems.push('slow-device');
+  if (duration < 3) problems.push('too-short');
+  const ok = problems.length === 0;
+
+  return {
+    ok,
+    problems,
+    view,
+    meta: {
+      duration: +duration.toFixed(1),
+      frames: frames.length,
+      fps: targetFps,
+      perFrameMs,
+      subjectPctOfFrame: Math.round((subjectPx / H) * 100),
+      steps: seq.length,
+      calibrated: !!mPerPx,
+    },
+    metrics: {
+      cadence: ok ? cadence : null,
+      stepTime: ok ? meanStep : null,
+      strideTime: ok && isFinite(stride) ? stride : null,
+      stanceTime: ok && stance !== null ? stance : null,
+      swingTime: ok && stance !== null && isFinite(stride) ? Math.max(0, stride - stance) : null,
+      speed: ok ? speed : null,
+      stepLength: ok ? stepLength : null,
+      trunk: ok ? trunk : null,
+      asym: ok ? asym : null,
+      stepTimeL: ok && isFinite(stepL) ? stepL : null,
+      stepTimeR: ok && isFinite(stepR) ? stepR : null,
+    },
+    replay: {
+      W, H,
+      fps: targetFps,
+      frames: frames.map((f) => ({ t: +f.t.toFixed(3), lm: f.all.map(([x, y, v]) => [+x.toFixed(4), +y.toFixed(4), +v.toFixed(2)]) })),
+      steps: seq.map((e) => ({ t: +e.t.toFixed(3), side: e.side })),
+      toeoffs: { l: events.l.filter((e) => e.type === 'toeoff').map((e) => +e.t.toFixed(3)), r: events.r.filter((e) => e.type === 'toeoff').map((e) => +e.t.toFixed(3)) },
+    },
+    bands: {
+      cadence: ok ? Math.max(1.5, cadence * 0.02) : null,
+      stepTime: 0.02,
+      strideTime: 0.03,
+      stanceTime: 0.04,
+      swingTime: 0.04,
+      speed: speed ? Math.max(0.06, speed * 0.08) : null,
+      stepLength: stepLength ? stepLength * 0.10 : null,
+      trunk: 2.0,
+      asym: 0.05,
+    },
+  };
+}
+
+
+/* ---- app.js ---- */
+/* app.js — UI flow for مِشية (gait analysis PWA) */
+
+const $ = (id) => document.getElementById(id);
+const screens = ['home', 'setup', 'capture', 'processing', 'results', 'replay', 'about'];
+const stack = [];
+let current = 'home';
+
+const state = {
+  view: 'side',
+  heightCm: null,
+  stream: null,
+  recorder: null,
+  chunks: [],
+  recording: false,
+  cancelled: false,
+  lastResult: null,
+  lastVideoUrl: null,
+};
+
+function show(name, push = true) {
+  if (!screens.includes(name)) return;
+  if (push && name !== current) stack.push(current);
+  screens.forEach((s) => { $('screen-' + s).hidden = s !== name; });
+  current = name;
+  $('backBtn').hidden = stack.length === 0;
+  window.scrollTo(0, 0);
+}
+
+$('backBtn').addEventListener('click', () => {
+  const prev = stack.pop();
+  if (prev) show(prev, false);
+});
+
+/* ---------------- home / setup ---------------- */
+$('startBtn').addEventListener('click', () => show('setup'));
+$('aboutBtn').addEventListener('click', () => show('about'));
+$('aboutBack').addEventListener('click', () => { stack.pop(); show(stack.pop() || 'home', false); });
+
+document.querySelectorAll('.seg').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.seg').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.view = btn.dataset.view;
+    $('viewHint').textContent = state.view === 'side'
+      ? 'الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع.'
+      : 'الأمامي: المشي نحو الكاميرا أو بعيداً عنها. يعطي الإيقاع وزمن الخطوة، ولا يعطي سرعة أو طول خطوة موثوقين.';
+  });
+});
+
+$('toCaptureBtn').addEventListener('click', () => {
+  const h = parseInt($('heightInput').value, 10);
+  state.heightCm = (h >= 100 && h <= 220) ? h : null;
+  show('capture');
+  startCamera();
+});
+
+/* ---------------- camera + recording ---------------- */
+async function startCamera() {
+  if (state.stream) return;
+  const msg = $('viewerMsg');
+  msg.hidden = false;
+  msg.textContent = 'جاري تشغيل الكاميرا…';
+  try {
+    state.stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 60, min: 24 },
+      },
+      audio: false,
+    });
+    const v = $('preview');
+    v.srcObject = state.stream;
+    await v.play();
+    msg.hidden = true;
+    $('recordBtn').textContent = 'ابدأ التسجيل';
+  } catch (err) {
+    msg.hidden = false;
+    msg.textContent = 'لا يمكن تشغيل الكاميرا في هذا المتصفح أو تم رفض الإذن. يمكنك اختيار فيديو مسجَّل من الجهاز.';
+    $('recordBtn').disabled = true;
+  }
+}
+
+function pickMimeType() {
+  const candidates = [
+    'video/mp4;codecs=avc1',
+    'video/mp4',
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ];
+  for (const t of candidates) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
+  }
+  return '';
+}
+
+$('recordBtn').addEventListener('click', () => {
+  if (!state.stream) { startCamera(); return; }
+  if (state.recording) { stopRecording(); return; }
+  startRecording();
+});
+
+function startRecording() {
+  state.chunks = [];
+  const mimeType = pickMimeType();
+  let rec;
+  try {
+    rec = new MediaRecorder(state.stream, mimeType ? { mimeType } : undefined);
+  } catch (e) {
+    $('captureHint').textContent = 'التسجيل غير مدعوم في هذا المتصفح. استخدم زر اختيار فيديو من الجهاز.';
+    return;
+  }
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) state.chunks.push(e.data); };
+  rec.onstop = () => {
+    state.recording = false;
+    $('recDot').hidden = true;
+    const blob = new Blob(state.chunks, { type: rec.mimeType || 'video/mp4' });
+    if (blob.size < 1000) {
+      $('captureHint').textContent = 'لم يُسجَّل فيديو. حاول مرة أخرى.';
+      $('recordBtn').textContent = 'ابدأ التسجيل';
+      return;
+    }
+    runAnalysis(blob);
+  };
+  rec.start(200);
+  state.recorder = rec;
+  state.recording = true;
+  $('recDot').hidden = false;
+  $('recordBtn').textContent = 'إيقاف التسجيل';
+  $('captureHint').textContent = 'سجّل 6–10 ثوانٍ من المشي المنتظم ثم أوقف التسجيل.';
+  // auto-stop after 15 s so a forgotten recording does not fill the disk
+  setTimeout(() => { if (state.recording) stopRecording(); }, 15000);
+}
+
+function stopRecording() {
+  if (state.recorder && state.recorder.state !== 'inactive') state.recorder.stop();
+}
+
+$('pickBtn').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (f) runAnalysis(f);
+});
+
+/* ---------------- analysis ---------------- */
+async function runAnalysis(blob) {
+  if (state.stream) {
+    state.stream.getTracks().forEach((t) => t.stop());
+    state.stream = null;
+  }
+  show('processing');
+  state.cancelled = false;
+  $('bar').style.width = '0%';
+  $('stageText').textContent = 'تحميل نموذج تحليل الحركة…';
+  $('procMeta').textContent = '';
+
+  if (state.lastVideoUrl) URL.revokeObjectURL(state.lastVideoUrl);
+  const url = URL.createObjectURL(blob);
+  state.lastVideoUrl = url;
+
+  const video = document.createElement('video');
+  video.playsInline = true;
+  video.muted = true;
+  video.preload = 'auto';
+  video.src = url;
+
+  await new Promise((resolve, reject) => {
+    video.onloadedmetadata = () => resolve();
+    video.onerror = () => reject(new Error('video-unreadable'));
+    setTimeout(() => reject(new Error('video-timeout')), 20000);
+  }).catch((err) => { throw err; });
+
+  try {
+    await loadModel('lite', (s) => {
+      if (s === 'loading-model') $('stageText').textContent = 'تحميل نموذج تحليل الحركة…';
+    });
+
+    const result = await analyze({
+      video,
+      view: state.view,
+      heightCm: state.heightCm,
+      onProgress: (p) => {
+        $('bar').style.width = Math.round(p * 100) + '%';
+        if (p > 0.08 && p < 0.8) $('stageText').textContent = 'تحليل الإطارات وتحديد خطوات القدم…';
+        if (p >= 0.8) $('stageText').textContent = 'حساب المقاييس…';
+      },
+      onStage: () => {},
+    });
+
+    if (state.cancelled) return;
+    state.lastResult = result;
+    $('bar').style.width = '100%';
+    renderResults(result);
+    show('results');
+  } catch (err) {
+    console.error(err);
+    $('stageText').textContent = 'تعذّر تحليل هذا الفيديو.';
+    $('procMeta').textContent = 'جرّب فيديو أقصر، أو تأكد أن الشخص كامل داخل الإطار وأن الإضاءة كافية.';
+    $('bar').style.width = '0%';
+  }
+}
+
+$('cancelBtn').addEventListener('click', () => {
+  state.cancelled = true;
+  show('capture');
+});
+
+/* ---------------- results ---------------- */
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? '—' : v.toFixed(d);
+
+function metricCard(name, value, unit, band, digits = 1, note = '') {
+  const has = value !== null && value !== undefined && !Number.isNaN(value);
+  return `<div class="metric">
+    <div class="name">${name}</div>
+    <div class="val">${has ? fmt(value, digits) : '—'} <small>${has ? unit : ''}</small></div>
+    <div class="band">${has && band ? `± ${fmt(band, digits)} ${unit}` : (note || '')}</div>
+  </div>`;
+}
+
+function indicators(m, view) {
+  const out = [];
+  if (m.cadence !== null && (m.cadence < 80 || m.cadence > 140)) {
+    out.push({ title: 'الإيقاع خارج المدى المعتاد', body: `الإيقاع ${Math.round(m.cadence)} خطوة في الدقيقة. المدى المعتاد في المشي العادي أوسع من ذلك بكثير، والقيمة هنا بعيدة عنه.` });
+  }
+  if (m.speed !== null && m.speed < 0.6) {
+    out.push({ title: 'سرعة المشي منخفضة', body: `السرعة المقاسة ${fmt(m.speed, 2)} م/ث. المشي المعتاد للبالغين أسرع من ذلك عادةً.` });
+  }
+  if (m.asym !== null && m.asym > 0.12) {
+    out.push({ title: 'فرق ملحوظ بين الجانبين', body: `زمن الخطوة يختلف بين القدمين بنسبة ${Math.round(m.asym * 100)}%، وهي أكبر من دقة القياس نفسها.` });
+  }
+  if (m.trunk !== null && m.trunk > 15) {
+    out.push({ title: 'ميل الجذع أكبر من المعتاد', body: `متوسط ميل الجذع ${fmt(m.trunk, 0)} درجة عن الوضع الرأسي.` });
+  }
+  return out;
+}
+
+function renderResults(r) {
+  const m = r.metrics;
+  const b = r.bands;
+  const parts = [];
+
+  if (!r.ok) {
+    const reasons = {
+      steps: 'لم نرَ خطوات كافية (أقل من 6 خطوات واضحة).',
+      'too-small': 'الشخص صغير جداً في الإطار؛ اقترب بالكاميرا أو صوّر من مسافة أقرب.',
+      'feet-hidden': 'القدمان غير ظاهرتين في معظم الإطارات.',
+      'slow-device': 'تحليل الإطارات كان أبطأ من اللازم على هذا الجهاز، والدقة ستكون منخفضة.',
+      'too-short': 'الفيديو قصير جداً (أقل من 3 ثوانٍ).',
+    };
+    parts.push(`<div class="verdict bad">
+      <h3>لم نُصدر أرقاماً لهذا الفيديو</h3>
+      <p>${r.problems.map((p) => reasons[p] || p).join(' ')}</p>
+      <p>هذا رفض مقصود: رقم خاطئ أسوأ من لا رقم. أعد التصوير مع الالتزام بإعداد الكاميرا.</p>
+    </div>`);
+  } else {
+    parts.push(`<div class="verdict ok">
+      <h3>تم القياس</h3>
+      <p>الأرقام أدناه تقديرية من فيديو واحد، وهامش الخطأ مذكور مع كل رقم. لا توجد درجة عامة للمشية، لأن الدراسات لا تدعم درجة واحدة.</p>
+    </div>`);
+  }
+
+  if (r.ok) {
+    parts.push(`<div class="grid">
+      ${metricCard('الإيقاع', m.cadence, 'خطوة/دقيقة', b.cadence, 0)}
+      ${metricCard('زمن الخطوة', m.stepTime, 'ث', b.stepTime, 2)}
+      ${metricCard('زمن الدورة', m.strideTime, 'ث', b.strideTime, 2)}
+      ${metricCard('زمن الارتكاز', m.stanceTime, 'ث', b.stanceTime, 2, 'غير متاح: القدم لم تكن واضحة بما يكفي')}
+      ${metricCard('زمن التأرجح', m.swingTime, 'ث', b.swingTime, 2, 'غير متاح: القدم لم تكن واضحة بما يكفي')}
+      ${metricCard('سرعة المشي', m.speed, 'م/ث', b.speed, 2, 'غير متاح: يحتاج طول الشخص ومشياً جانبياً أمام الكاميرا')}
+      ${metricCard('طول الخطوة', m.stepLength, 'م', b.stepLength, 2, 'غير متاح: يحتاج معايرة بالطول')}
+      ${metricCard('ميل الجذع', m.trunk, '°', b.trunk, 0, 'من العرض الجانبي فقط')}
+    </div>`);
+
+    const ind = indicators(m, r.view);
+    if (ind.length) {
+      parts.push(`<div class="flag">
+        <h3>مؤشر يستحق عرضاً على مختص</h3>
+        ${ind.map((i) => `<p><b>${i.title}.</b> ${i.body}</p>`).join('')}
+        <p>هذه إشارة إلى أن رقماً واحداً أو أكثر بعيد عن المعتاد، وليست تشخيصاً ولا حكماً على حالتك. إن كان هذا تغيراً جديداً أو مصحوباً بألم أو ضعف أو تعثّر، فاعرض الأمر على طبيب أو أخصائي علاج طبيعي.</p>
+      </div>`);
+    } else {
+      parts.push(`<div class="verdict ok"><h3>لا شيء في هذه الأرقام يستدعي عرضاً على مختص</h3>
+        <p>هذا لا يعني أن مشيتك طبيعية، ولا يستبعد وجود مشكلة. التطبيق لا يفحص المفاصل ولا يشخّص، وقد يكون الفيديو نفسه هو سبب أي رقم غير متوقع.</p></div>`);
+    }
+
+    if (m.asym !== null) {
+      const level = m.asym < 0.05 ? 'لا فرق واضح بين الجانبين' : (m.asym <= 0.12 ? 'فرق بسيط بين الجانبين' : 'فرق ملحوظ بين الجانبين');
+      parts.push(`<div class="card"><h3>الفرق بين الجانبين</h3>
+        <p style="margin:0 0 6px">${level}. زمن الخطوة يمين ${fmt(m.stepTimeR, 2)} ث، ويسار ${fmt(m.stepTimeL, 2)} ث.</p>
+        <p class="hint">دقة هذا القياس تقارب حجم الفرق نفسه، لذلك يُعرض كاتجاه لا كنسبة مئوية.</p></div>`);
+    }
+  }
+
+  parts.push(`<div class="card">
+    <h3>ما لم يقِسه هذا التحليل</h3>
+    <ul class="notmeasured">
+      <li>ارتفاع أصابع القدم عن الأرض، وعرض قاعدة المشي، وتأرجح الذراعين.</li>
+      <li>نسبة "تماثل" مئوية، أو درجة خطر سقوط، أو أي تشخيص.</li>
+      <li>حركة المفاصل (الركبة والورك والكاحل) — تحتاج نموذجاً ثلاثي الأبعاد مختلفاً.</li>
+    </ul>
+    <p class="meta">
+      <span>مدة الفيديو: ${r.meta.duration} ث</span>
+      <span>إطارات محلَّلة: ${r.meta.frames}</span>
+      <span>معدل التحليل: ${r.meta.fps} إطار/ث</span>
+      <span>حجم الشخص في الإطار: ${r.meta.subjectPctOfFrame}%</span>
+      <span>خطوات مكتشفة: ${r.meta.steps}</span>
+      <span>${r.meta.calibrated ? 'معايَر بالطول' : 'بدون معايرة (مقاييس زمنية فقط)'}</span>
+    </p>
+  </div>`);
+
+  parts.push(`<div class="actions">
+    ${r.ok && r.replay ? '<button class="btn primary" id="replayBtn">إعادة المشاهدة مع الهيكل والأرقام</button>' : ''}
+    <button class="btn ${r.ok && r.replay ? 'ghost' : 'primary'}" id="againBtn">تحليل فيديو آخر</button>
+    <button class="btn ghost" id="copyBtn">نسخ ملخص الأرقام</button>
+  </div>
+  <p class="fine">هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يغني عن تقييم مختص. الفيديو لم يُرفع إلى أي خادم.</p>`);
+
+  $('resultBody').innerHTML = parts.join('');
+  $('againBtn').addEventListener('click', () => { show('capture'); startCamera(); });
+  const rb = $('replayBtn');
+  if (rb) rb.addEventListener('click', () => openReplay(r));
+  $('copyBtn').addEventListener('click', () => copySummary(r));
+}
+
+async function copySummary(r) {
+  const m = r.metrics;
+  const lines = [
+    'قياسات المشي من فيديو (تقديرية):',
+    m.cadence !== null ? `الإيقاع: ${Math.round(m.cadence)} خطوة/دقيقة` : null,
+    m.stepTime !== null ? `زمن الخطوة: ${fmt(m.stepTime, 2)} ث` : null,
+    m.stanceTime !== null ? `زمن الارتكاز: ${fmt(m.stanceTime, 2)} ث` : null,
+    m.speed !== null ? `السرعة: ${fmt(m.speed, 2)} م/ث` : null,
+    m.stepLength !== null ? `طول الخطوة: ${fmt(m.stepLength, 2)} م` : null,
+    m.trunk !== null ? `ميل الجذع: ${fmt(m.trunk, 0)}°` : null,
+    'هذه أرقام تقديرية من فيديو هاتف، وليست تشخيصاً طبياً.',
+  ].filter(Boolean);
+  const text = lines.join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    $('copyBtn').textContent = 'تم النسخ';
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); $('copyBtn').textContent = 'تم النسخ'; } catch (_) {}
+    ta.remove();
+  }
+}
+
+
+
+/* ---------------- replay: skeleton + live numbers ---------------- */
+
+const CONN = [
+  [11, 12], [11, 23], [12, 24], [23, 24],
+  [23, 25], [25, 27], [27, 29], [29, 31],
+  [24, 26], [26, 28], [28, 30], [30, 32],
+  [11, 13], [13, 15], [12, 14], [14, 16],
+  [0, 11], [0, 12],
+];
+const L_SIDE = new Set([11, 13, 15, 23, 25, 27, 29, 31]);
+const R_SIDE = new Set([12, 14, 16, 24, 26, 28, 30, 32]);
+
+const replayState = { data: null, result: null, raf: 0, showSkel: true, showNums: true, rate: 1 };
+
+function nearestFrame(frames, t) {
+  let lo = 0, hi = frames.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].t < t) lo = mid + 1; else hi = mid;
+  }
+  const a = frames[Math.max(0, lo - 1)], b = frames[lo];
+  return (Math.abs(a.t - t) <= Math.abs(b.t - t)) ? a : b;
+}
+
+function openReplay(result) {
+  const data = result.replay;
+  if (!data || !data.frames || !data.frames.length) return;
+  replayState.data = data;
+  replayState.result = result;
+  replayState.rate = 1;
+  const v = $('replayVideo');
+  v.src = state.lastVideoUrl;
+  v.playbackRate = 1;
+  v.currentTime = Math.max(0, (data.steps[0] ? data.steps[0].t : 0) - 0.4);
+
+  const range = $('stepRange');
+  range.min = 0;
+  range.max = Math.max(0, data.steps.length - 1);
+  range.value = 0;
+  document.querySelectorAll('.rate').forEach((b) => b.classList.toggle('active', b.dataset.rate === '1'));
+  $('playBtn').textContent = 'تشغيل';
+  show('replay');
+  resizeCanvas();
+  drawLoop();
+}
+
+function resizeCanvas() {
+  const c = $('overlay');
+  const box = $('replayStage').getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.width = Math.round(box.width * dpr);
+  c.height = Math.round(box.height * dpr);
+}
+
+function fitTransform(canvas, W, H) {
+  const cw = canvas.width, ch = canvas.height;
+  const s = Math.min(cw / W, ch / H);
+  return { s, ox: (cw - W * s) / 2, oy: (ch - H * s) / 2 };
+}
+
+function trunkAt(lm, W, H) {
+  const g = (i) => ({ x: lm[i][0] * W, y: lm[i][1] * H, v: lm[i][2] });
+  const sl = g(11), sr = g(12), hl = g(23), hr = g(24);
+  if (Math.min(sl.v, sr.v, hl.v, hr.v) < 0.4) return null;
+  const sx = (sl.x + sr.x) / 2, sy = (sl.y + sr.y) / 2;
+  const hx = (hl.x + hr.x) / 2, hy = (hl.y + hr.y) / 2;
+  return Math.abs(Math.atan2(sx - hx, -(sy - hy)) * 180 / Math.PI);
+}
+
+function drawLoop() {
+  const v = $('replayVideo');
+  const c = $('overlay');
+  const ctx = c.getContext('2d');
+  const data = replayState.data;
+  if (!data) return;
+  const t = v.currentTime;
+
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  if (replayState.showSkel) {
+    const f = nearestFrame(data.frames, t);
+    const { s, ox, oy } = fitTransform(c, data.W, data.H);
+    const px = (p) => [ox + p[0] * data.W * s, oy + p[1] * data.H * s];
+    ctx.lineWidth = Math.max(2, c.width / 180);
+    ctx.lineCap = 'round';
+    for (const [a, b] of CONN) {
+      const pa = f.lm[a], pb = f.lm[b];
+      if (!pa || !pb || pa[2] < 0.3 || pb[2] < 0.3) continue;
+      const side = L_SIDE.has(a) && L_SIDE.has(b) ? 'l' : (R_SIDE.has(a) && R_SIDE.has(b) ? 'r' : 'c');
+      ctx.strokeStyle = side === 'l' ? 'rgba(120,214,167,.95)' : (side === 'r' ? 'rgba(240,190,110,.95)' : 'rgba(255,255,255,.85)');
+      ctx.beginPath();
+      const [x1, y1] = px(pa), [x2, y2] = px(pb);
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    for (const i of [0, 11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]) {
+      const p = f.lm[i];
+      if (!p || p[2] < 0.3) continue;
+      const [x, y] = px(p);
+      ctx.fillStyle = L_SIDE.has(i) ? '#78d6a7' : (R_SIDE.has(i) ? '#f0be6e' : '#ffffff');
+      ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, c.width / 150), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  if (replayState.showNums) updateHud(t);
+  replayState.raf = requestAnimationFrame(drawLoop);
+}
+
+function updateHud(t) {
+  const data = replayState.data;
+  const steps = data.steps;
+  let idx = -1;
+  for (let i = 0; i < steps.length; i++) if (steps[i].t <= t) idx = i;
+  const done = idx + 1;
+
+  const times = [];
+  for (let i = 1; i <= idx; i++) times.push(steps[i].t - steps[i - 1].t);
+  const recent = times.slice(-6).filter((d) => d > 0.2 && d < 1.2);
+  const cadence = recent.length ? 60 / (recent.reduce((a, b) => a + b, 0) / recent.length) : null;
+  const lastStep = idx >= 1 ? steps[idx].t - steps[idx - 1].t : null;
+
+  const lTimes = [], rTimes = [];
+  for (let i = 1; i <= idx; i++) {
+    const d = steps[i].t - steps[i - 1].t;
+    if (d < 0.2 || d > 1.2) continue;   // same plausibility filter as the summary
+    if (steps[i].side === 'l') lTimes.push(d); else rTimes.push(d);
+  }
+  const m = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+
+  const f = nearestFrame(data.frames, t);
+  const trunk = trunkAt(f.lm, data.W, data.H);
+
+  $('hudStep').textContent = done ? `الخطوة ${done} من ${steps.length}` : 'قبل أول خطوة';
+  $('hudCadence').textContent = cadence ? `${Math.round(cadence)} خطوة/د` : '—';
+  $('hudStepTime').textContent = lastStep ? `${lastStep.toFixed(2)} ث` : '—';
+  $('hudTrunk').textContent = trunk === null ? '—' : `${trunk.toFixed(0)}°`;
+  $('hudLR').textContent = (m(lTimes) && m(rTimes))
+    ? `${m(rTimes).toFixed(2)} / ${m(lTimes).toFixed(2)} ث`
+    : '—';
+
+  $('stepLabel').textContent = done
+    ? `الخطوة ${done} من ${steps.length} — ${steps[idx].side === 'l' ? 'يسار' : 'يمين'}`
+    : 'لم تبدأ الخطوات بعد';
+}
+
+$('playBtn').addEventListener('click', () => {
+  const v = $('replayVideo');
+  if (v.paused) { v.playbackRate = replayState.rate; v.play(); $('playBtn').textContent = 'إيقاف مؤقت'; }
+  else { v.pause(); $('playBtn').textContent = 'تشغيل'; }
+});
+
+document.querySelectorAll('.rate').forEach((b) => b.addEventListener('click', () => {
+  replayState.rate = parseFloat(b.dataset.rate);
+  $('replayVideo').playbackRate = replayState.rate;
+  document.querySelectorAll('.rate').forEach((x) => x.classList.toggle('active', x === b));
+}));
+
+$('skelBtn').addEventListener('click', () => {
+  replayState.showSkel = !replayState.showSkel;
+  $('skelBtn').textContent = `الهيكل: ${replayState.showSkel ? 'ظاهر' : 'مخفي'}`;
+});
+
+$('numBtn').addEventListener('click', () => {
+  replayState.showNums = !replayState.showNums;
+  $('numBtn').textContent = `الأرقام: ${replayState.showNums ? 'ظاهرة' : 'مخفية'}`;
+  $('hud').style.display = replayState.showNums ? '' : 'none';
+});
+
+$('stepRange').addEventListener('input', (e) => {
+  const i = parseInt(e.target.value, 10);
+  const st = replayState.data && replayState.data.steps[i];
+  if (!st) return;
+  const v = $('replayVideo');
+  v.pause();
+  $('playBtn').textContent = 'تشغيل';
+  v.currentTime = Math.max(0, st.t - 0.28);
+  updateHud(v.currentTime);
+});
+
+$('backToResults').addEventListener('click', () => {
+  $('replayVideo').pause();
+  cancelAnimationFrame(replayState.raf);
+  show('results');
+});
+
+window.addEventListener('resize', () => { if (current === 'replay') resizeCanvas(); });
+
+/* ---------------- offline / PWA ---------------- */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW failed', e));
+  });
+}
+function netState() { $('netBadge').hidden = navigator.onLine; }
+window.addEventListener('online', netState);
+window.addEventListener('offline', netState);
+netState();
+
+/* deep link for automated testing / demos: ?demo=1 */
+const params = new URLSearchParams(location.search);
+if (params.get('demo') === '1') {
+  document.documentElement.dataset.demo = '1';
+}
+window.__gait = { state, show, runAnalysis, renderResults };
+
+</script>
+</body>
+</html>
