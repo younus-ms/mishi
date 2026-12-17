@@ -820,6 +820,10 @@ function contacts(frames, yl, yr, liftThr, minRun = 2) {
   return { on, events };
 }
 
+export function __computeMetricsForTest(frames, ctx) {
+  return computeMetrics(frames, ctx);
+}
+
 function computeMetrics(frames, ctx) {
   const { W, H, view, heightCm, targetFps, perFrameMs, duration } = ctx;
 
@@ -838,7 +842,7 @@ function computeMetrics(frames, ctx) {
   const yl = smooth(fillNaN(series.l.ys), 2);
   const yr = smooth(fillNaN(series.r.ys), 2);
   const liftThr = Math.max(4, subjectPx * 0.04);
-  const { events } = contacts(frames, yl, yr, liftThr);
+  const { on, events } = contacts(frames, yl, yr, liftThr);
 
   const strikes = [...events.l.filter((e) => e.type === 'strike').map((e) => ({ ...e, side: 'l' })),
                    ...events.r.filter((e) => e.type === 'strike').map((e) => ({ ...e, side: 'r' }))]
@@ -949,6 +953,40 @@ function computeMetrics(frames, ctx) {
     if (angles.length > 10) trunk = mean(angles);
   }
 
+  /* ---- front view: relative indicators only ----
+   * A single front-view phone clip cannot give centimetres of step width or
+   * sway: the feet sit at a different depth from any body reference, and no
+   * published reference range exists for phone video. Both numbers are therefore
+   * ratios to the person's own hip width, and are labelled as relative. */
+  let stepWidth = null;
+  let swayRatio = null;
+  if (view === 'front') {
+    const hipWs = frames.map((f) => {
+      const l = f.p.lHip, r = f.p.rHip;
+      if (!l || !r || l.v < 0.35 || r.v < 0.35) return NaN;
+      return Math.abs(l.x - r.x);
+    }).filter(isFinite);
+    const hipW = median(hipWs);
+    if (hipW > 0) {
+      const widths = [];
+      for (let i = 0; i < frames.length; i++) {
+        if (!on.l[i] || !on.r[i]) continue;   // double support only
+        const a = frames[i].p.lAnkle, b = frames[i].p.rAnkle;
+        if (!a || !b || a.v < 0.4 || b.v < 0.4) continue;
+        widths.push(Math.abs(a.x - b.x) / hipW);
+      }
+      if (widths.length >= 3) {
+        const w = median(widths);
+        if (w > 0.05 && w < 3) stepWidth = w;
+      }
+      const pelvis = hipX.filter(isFinite);
+      if (pelvis.length > 8) {
+        const sway = (pct(pelvis, 0.95) - pct(pelvis, 0.05)) / hipW;
+        if (sway > 0.02 && sway < 2) swayRatio = sway;
+      }
+    }
+  }
+
   const stepL = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'l'));
   const stepR = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'r'));
   const asym = (isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
@@ -1011,6 +1049,8 @@ function computeMetrics(frames, ctx) {
       asym: ok ? asym : null,
       stepTimeL: ok && isFinite(stepL) ? stepL : null,
       stepTimeR: ok && isFinite(stepR) ? stepR : null,
+      stepWidth: ok ? stepWidth : null,
+      sway: ok ? swayRatio : null,
     },
     replay: {
       W, H,
@@ -1083,7 +1123,7 @@ document.querySelectorAll('.seg').forEach((btn) => {
     state.view = btn.dataset.view;
     $('viewHint').textContent = state.view === 'side'
       ? 'الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع.'
-      : 'الأمامي: المشي نحو الكاميرا أو بعيداً عنها. يعطي الإيقاع وزمن الخطوة، ولا يعطي سرعة أو طول خطوة موثوقين.';
+      : 'الأمامي: المشي نحو الكاميرا أو بعيداً عنها. يعطي الإيقاع وزمن الخطوة، ومؤشرين نسبيين لعرض قاعدة المشي والتأرجح الجانبي. لا يعطي سرعة ولا طول خطوة.';
   });
 });
 
@@ -1616,6 +1656,18 @@ function renderResults(r) {
       ${metricCard('ميل الجذع', m.trunk, '°', b.trunk, 0, 'من العرض الجانبي فقط')}
     </div>`);
 
+    if (r.view === 'front') {
+      parts.push(`<div class="grid">
+        ${metricCard('عرض قاعدة المشي', m.stepWidth, '× عرض الحوض', null, 2, 'غير متاح: لم تظهر وقفة على القدمين معاً بما يكفي')}
+        ${metricCard('التأرجح الجانبي', m.sway, '× عرض الحوض', null, 2, 'غير متاح: حركة الحوض لم تكن واضحة')}
+      </div>`);
+      parts.push(`<div class="card soft">
+        <h3>عن المؤشرين الأماميين</h3>
+        <p style="margin:0 0 6px">الرقمان نسبة إلى عرض حوض الشخص نفسه، وليسا سنتيمترات. عرض قاعدة المشي يُقاس عند وقوف القدمين على الأرض معاً، والتأرجح الجانبي هو مدى حركة الحوض يميناً ويساراً خلال المشي.</p>
+        <p class="hint" style="margin:0">لا يوجد مدى مرجعي منشور لهذين المؤشرين من فيديو هاتف، لذلك يصلحان للمقارنة مع قياس سابق لنفس الشخص بنفس الإعداد، وليسا حكماً على الحالة. السنتيمترات تحتاج علامة أرضية عند القدمين، ولهذا لا تُعرض هنا.</p>
+      </div>`);
+    }
+
     const ind = indicators(m, r.view);
     if (ind.length) {
       parts.push(`<div class="flag">
@@ -1720,6 +1772,8 @@ function reportRows(r) {
   push('زمن الخطوة اليسرى', fmtv(m.stepTimeL, 2, 'ث', null));
   push('زمن الخطوة اليمنى', fmtv(m.stepTimeR, 2, 'ث', null));
   if (m.asym !== null && m.asym !== undefined) push('الفرق بين الجانبين', `${Math.round(m.asym * 100)}%`);
+  if (m.stepWidth !== null && m.stepWidth !== undefined) push('عرض قاعدة المشي (نسبي)', `${m.stepWidth.toFixed(2)} × عرض الحوض`);
+  if (m.sway !== null && m.sway !== undefined) push('التأرجح الجانبي (نسبي)', `${m.sway.toFixed(2)} × عرض الحوض`);
   return rows;
 }
 
@@ -1832,6 +1886,8 @@ async function copySummary(r) {
     m.speed !== null ? `السرعة: ${fmt(m.speed, 2)} م/ث` : null,
     m.stepLength !== null ? `طول الخطوة: ${fmt(m.stepLength, 2)} م` : null,
     m.trunk !== null ? `ميل الجذع: ${fmt(m.trunk, 0)}°` : null,
+    m.stepWidth !== null ? `عرض قاعدة المشي: ${fmt(m.stepWidth, 2)} × عرض الحوض (نسبي)` : null,
+    m.sway !== null ? `التأرجح الجانبي: ${fmt(m.sway, 2)} × عرض الحوض (نسبي)` : null,
     `المعايرة: ${(r.meta.calibration && r.meta.calibration.mode === 'ground')
       ? 'مسافة أرضية ' + fmt(r.meta.calibration.metres, 2) + ' م'
       : (r.meta.calibration && r.meta.calibration.mode === 'height') ? 'طول الشخص ' + r.meta.calibration.heightCm + ' سم' : 'بدون معايرة'}`,
@@ -1882,6 +1938,7 @@ function sessionRow(r) {
     cadence: m.cadence, stepTime: m.stepTime, strideTime: m.strideTime,
     stanceTime: m.stanceTime, swingTime: m.swingTime,
     speed: m.speed, stepLength: m.stepLength, trunk: m.trunk, asym: m.asym,
+    stepWidth: m.stepWidth, sway: m.sway,
     calMode: cal.mode, calConf: cal.confidence,
   };
 }
