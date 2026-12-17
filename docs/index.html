@@ -190,6 +190,13 @@ input[type=range]{width:100%;accent-color:#2f6b52}
 .chk.ok{background:#e3f1e9;color:#1f6b4b}
 .chk.bad{background:#f7e8d6;color:#8a4b12}
 
+/* evidence frame pair: clean frame beside the same frame with the skeleton */
+.evpair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 0; }
+.evpair figure { margin: 0; }
+.evpair img { display: block; width: 100%; height: auto; border-radius: 10px; background: #111; }
+.evpair figcaption { margin-top: 6px; font-size: 12px; line-height: 1.4; color: var(--muted, #6b6a63); text-align: center; }
+@media (max-width: 359px) { .evpair { grid-template-columns: 1fr; } }
+
 </style>
 </head>
 <body>
@@ -1238,14 +1245,40 @@ export async function analyzeFoot({ video, onProgress = () => {}, onStage = () =
     onProgress(0.05 + 0.9 * Math.min(1, t / video.duration));
     t += step;
   }
-  if (frames.length < 8) return { ok: false, reason: 'no-pose' };
+  return footFromFrames(frames, W, H);
+}
 
-  const per = { l: [], r: [] };
+/* Pure decision step for the standing foot check, split out so it can be tested
+ * on synthetic landmark frames without a video.
+ * Stillness is the first thing checked. A walking clip has a swinging
+ * ankle-heel axis, alternating heel heights and the body crossing the frame, so
+ * it is rejected with the reason "moving" instead of being measured: a heel
+ * tilt read off a walk is a false positive, and a false positive is worse than
+ * no result.
+ */
+export function footFromFrames(frames, W, H) {
+  if (!frames || frames.length < 8) return { ok: false, reason: 'no-pose' };
+
+  const per = { l: [], r: [] };   /* heel-ankle horizontal share, outward positive */
+  const relY = { l: [], r: [] };  /* heel-ankle vertical share */
   let visible = 0;
+  const ankX = [], ankY = [], heelDelta = [], hipW = [], bodyH = [];
   for (const f of frames) {
     const lh = f.lm[23], rh = f.lm[24];
     if (!lh || !rh) continue;
     const midX = (lh[0] + rh[0]) / 2;
+    hipW.push(Math.abs(rh[0] - lh[0]));
+    const a27 = f.lm[27], a28 = f.lm[28];
+    if (a27 && a28 && a27[2] >= 0.4 && a28[2] >= 0.4) {
+      ankX.push((a27[0] + a28[0]) / 2);
+      ankY.push((a27[1] + a28[1]) / 2);
+      const s11 = f.lm[11], s12 = f.lm[12];
+      if (s11 && s12 && s11[2] >= 0.4 && s12[2] >= 0.4) {
+        bodyH.push(Math.abs((a27[1] + a28[1]) / 2 - (s11[1] + s12[1]) / 2));
+      }
+    }
+    const h29 = f.lm[29], h30 = f.lm[30];
+    if (h29 && h30 && h29[2] >= 0.45 && h30[2] >= 0.45) heelDelta.push(h29[1] - h30[1]);
     for (const side of ['l', 'r']) {
       const ank = f.lm[side === 'l' ? 27 : 28];
       const heel = f.lm[side === 'l' ? 29 : 30];
@@ -1255,24 +1288,24 @@ export async function analyzeFoot({ video, onProgress = () => {}, onStage = () =
       if (!(len > 5)) continue;
       const outwardSign = Math.sign(ank[0] - midX) || 1;
       per[side].push((dx / len) * outwardSign);
+      relY[side].push(dy / len);
       visible++;
     }
   }
   if (visible < 10) return { ok: false, reason: 'feet-hidden' };
 
-  /* the foot check only makes sense standing still: reject a moving clip */
-  const ankY = frames.map((f) => {
-    const a = f.lm[27], b = f.lm[28];
-    if (!a || !b || a[2] < 0.4 || b[2] < 0.4) return NaN;
-    return (a[1] + b[1]) / 2;
-  }).filter(isFinite);
-  if (ankY.length > 5) {
-    const m = mean(ankY);
-    const sd = Math.sqrt(mean(ankY.map((v) => (v - m) ** 2)));
-    if (sd > H * 0.03) return { ok: false, reason: 'moving' };
-  }
-
   const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+  const sd = (a) => { const m = mean(a); return Math.sqrt(mean(a.map((v) => (v - m) ** 2))); };
+  const scale = Math.max(40, med(hipW) || 0, med(bodyH) || 0);
+
+  const moving =
+    (ankY.length > 5 && sd(ankY) > Math.max(H * 0.02, scale * 0.05)) ||
+    (ankX.length > 5 && (Math.max(...ankX) - Math.min(...ankX)) > scale * 0.35) ||
+    (heelDelta.length > 5 && sd(heelDelta) > Math.max(4, scale * 0.04)) ||
+    ['l', 'r'].some((s) => per[s].length > 5 && sd(per[s]) > 0.09) ||
+    ['l', 'r'].some((s) => relY[s].length > 5 && sd(relY[s]) > 0.12);
+  if (moving) return { ok: false, reason: 'moving' };
+
   const assess = (arr) => {
     if (arr.length < 6) return null;
     const m = med(arr);
@@ -2333,6 +2366,11 @@ async function runAnalysis(blob) {
 
     if (state.cancelled) return;
     state.lastResult = result;
+    state.evidence = null;
+    if (result.ok && result.replay) {
+      $('stageText').textContent = 'اختيار صورة الإثبات…';
+      try { state.evidence = await buildEvidence(result); } catch (e) { state.evidence = { ok: false, reason: 'no-frames' }; }
+    }
     $('bar').style.width = '100%';
     renderResults(result);
     show('results');
@@ -2376,6 +2414,189 @@ function indicators(m, view) {
     out.push({ title: 'ميل الجذع أكبر من المعتاد', body: `متوسط ميل الجذع ${fmt(m.trunk, 0)} درجة عن الوضع الرأسي.` });
   }
   return out;
+}
+
+/* ---------------- evidence frame: one clean still per clip ---------------- */
+const EV_IDX = { nose: 0, lShoulder: 11, rShoulder: 12, lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28, lHeel: 29, rHeel: 30, lToe: 31, rToe: 32 };
+const EV_KEYS = Object.keys(EV_IDX);
+const EV_BONES = [[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[28,30],[30,32]];
+let EVW = 0, EVH = 0;
+
+/* Score every sampled frame of the clip and keep the cleanest one. Hard gates
+ * first (full body in frame, confident landmarks), then prefer little motion
+ * and a mid-stance moment over a transition. If nothing passes, say so: a
+ * blurred still is not evidence. */
+function pickEvidenceCandidates(r) {
+  const rep = r.replay;
+  if (!rep || !rep.frames || rep.frames.length < 3) return { ok: false, reason: 'no-frames' };
+  const F = rep.frames;
+  const ankY = F.map((f) => Math.max(f.lm[27][1], f.lm[28][1]));
+  const sorted = [...ankY].sort((a, b) => a - b);
+  const ground = sorted[Math.floor(sorted.length * 0.85)];
+  const out = [];
+  for (let i = 0; i < F.length; i++) {
+    const lm = F[i].lm;
+    const pts = EV_KEYS.map((k) => lm[EV_IDX[k]]);
+    const minVis = Math.min(...pts.map((p) => p[2]));
+    const visMean = pts.reduce((s, p) => s + p[2], 0) / pts.length;
+    const inside = pts.every((p) => p[0] > 0.02 && p[0] < 0.98 && p[1] > 0.02 && p[1] < 0.99);
+    let motion = 1;
+    if (i > 0 && i < F.length - 1) {
+      const a = F[i - 1].lm, b = F[i + 1].lm;
+      motion = EV_KEYS.reduce((s, k) => s + Math.hypot(b[EV_IDX[k]][0] - a[EV_IDX[k]][0], b[EV_IDX[k]][1] - a[EV_IDX[k]][1]), 0) / EV_KEYS.length;
+    }
+    const stance = ankY[i] >= ground - 0.025;
+    out.push({ i, t: F[i].t, lm, minVis, visMean, inside, motion, stance, full: inside && minVis >= 0.5 });
+  }
+  const full = out.filter((c) => c.full);
+  if (!full.length) return { ok: false, reason: 'no-clean-frame' };
+  const score = (c) => 0.40 * c.visMean + 0.30 * (1 - Math.min(1, c.motion / 0.02)) + 0.20 * (c.stance ? 1 : 0) + 0.10 * c.minVis;
+  full.forEach((c) => { c.score = score(c); });
+  full.sort((a, b) => b.score - a.score);
+  return { ok: true, list: full };
+}
+
+function evVideo(url) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video');
+    v.playsInline = true; v.muted = true; v.preload = 'auto'; v.src = url;
+    v.onloadedmetadata = () => resolve(v);
+    v.onerror = () => reject(new Error('video-unreadable'));
+    setTimeout(() => reject(new Error('video-timeout')), 15000);
+  });
+}
+
+function evSeek(v, t) {
+  return new Promise((resolve) => {
+    const done = () => { v.removeEventListener('seeked', done); resolve(); };
+    v.addEventListener('seeked', done);
+    v.currentTime = Math.min(t, Math.max(0, (v.duration || 0) - 0.03));
+    setTimeout(done, 1500);
+  });
+}
+
+/* one crop box around the body, identical for both panels, 4:5 portrait */
+function evCrop(cand, W, H) {
+  const xs = [], ys = [];
+  for (const k of EV_KEYS) {
+    const p = cand.lm[EV_IDX[k]];
+    if (p[2] >= 0.4) { xs.push(p[0] * W); ys.push(p[1] * H); }
+  }
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const m = 0.10;
+  const w0 = x1 - x0, h0 = y1 - y0;
+  x0 -= w0 * m; x1 += w0 * m; y0 -= h0 * m; y1 += h0 * m;
+  let w = x1 - x0, h = y1 - y0;
+  const target = 0.8;
+  if (w / h > target) { const nh = w / target; y0 -= (nh - h) / 2; h = nh; }
+  else { const nw = h * target; x0 -= (nw - w) / 2; w = nw; }
+  return { x: x0, y: y0, w, h };
+}
+
+function evDrawPanel(ctx, cw, ch, crop, cand, view) {
+  const sx = cw / crop.w, sy = ch / crop.h;
+  const X = (p) => (p[0] * EVW - crop.x) * sx;
+  const Y = (p) => (p[1] * EVH - crop.y) * sy;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(47,107,82,0.95)'; ctx.lineWidth = Math.max(2, cw * 0.006);
+  for (const [a, b] of EV_BONES) {
+    const p = cand.lm[a], q = cand.lm[b];
+    if (p[2] < 0.3 || q[2] < 0.3) continue;
+    ctx.beginPath(); ctx.moveTo(X(p), Y(p)); ctx.lineTo(X(q), Y(q)); ctx.stroke();
+  }
+  /* the markers the verdicts actually used, in orange */
+  const orange = 'rgba(194,112,58,0.95)';
+  const w2 = Math.max(2, cw * 0.005);
+  const seg = (a, b, lw) => {
+    const p = cand.lm[a], q = cand.lm[b];
+    if (!p || !q || p[2] < 0.4 || q[2] < 0.4) return;
+    ctx.strokeStyle = orange; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(X(p), Y(p)); ctx.lineTo(X(q), Y(q)); ctx.stroke();
+  };
+  const dot = (i, r) => {
+    const p = cand.lm[i];
+    if (!p || p[2] < 0.4) return;
+    ctx.fillStyle = orange;
+    ctx.beginPath(); ctx.arc(X(p), Y(p), r, 0, Math.PI * 2); ctx.fill();
+  };
+  seg(23, 24, w2 * 1.6); seg(11, 12, w2 * 1.6);
+  seg(23, 27, w2); seg(24, 28, w2);
+  seg(29, 31, w2); seg(30, 32, w2);
+  if (view === 'front') seg(27, 28, w2 * 1.2);
+  for (const i of [23, 24, 11, 12, 27, 28, 29, 30]) dot(i, Math.max(2.5, cw * 0.008));
+}
+
+function evWhy(cand) {
+  const bits = ['الجسم كامل داخل الإطار', `ثقة النقاط ${Math.round(cand.visMean * 100)}%`];
+  bits.push(cand.motion < 0.008 ? 'أقل حركة بين الإطارات' : 'حركة قليلة بين الإطارات');
+  bits.push(cand.stance ? 'في منتصف الارتكاز على القدم' : 'بين خطوتين');
+  return `الإطار عند ${cand.t.toFixed(1)} ثانية: ${bits.join('، ')}.`;
+}
+
+function evLoad(src) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = () => rej(new Error('image-load'));
+    im.src = src;
+  });
+}
+
+async function buildEvidence(r, idx = 0) {
+  const pick = pickEvidenceCandidates(r);
+  if (!pick.ok) return { ok: false, reason: pick.reason };
+  const list = pick.list;
+  const k = Math.min(Math.max(0, idx), list.length - 1);
+  const cand = list[k];
+  const v = await evVideo(state.lastVideoUrl);
+  EVW = v.videoWidth; EVH = v.videoHeight;
+  const crop = evCrop(cand, EVW, EVH);
+  const CW = 520, CH = Math.round(CW * (crop.h / crop.w));
+  await evSeek(v, cand.t);
+  const mk = () => { const c = document.createElement('canvas'); c.width = CW; c.height = CH; return c; };
+  const clean = mk(), skel = mk();
+  clean.getContext('2d').drawImage(v, crop.x, crop.y, crop.w, crop.h, 0, 0, CW, CH);
+  skel.getContext('2d').drawImage(v, crop.x, crop.y, crop.w, crop.h, 0, 0, CW, CH);
+  evDrawPanel(skel.getContext('2d'), CW, CH, crop, cand, r.view);
+  const out = {
+    ok: true,
+    t: +cand.t.toFixed(2),
+    why: evWhy(cand),
+    clean: clean.toDataURL('image/jpeg', 0.82),
+    skel: skel.toDataURL('image/jpeg', 0.82),
+    count: list.length,
+    index: k,
+  };
+  out.imgClean = await evLoad(out.clean);
+  out.imgSkel = await evLoad(out.skel);
+  return out;
+}
+
+function evidenceCard(r) {
+  const ev = state.evidence;
+  if (!ev) return '';
+  if (!ev.ok) {
+    const why = ev.reason === 'no-clean-frame'
+      ? 'لم نجد إطاراً فيه الجسم كامل والنقاط واضحة بدرجة كافية، فلم نحفظ صورة إثبات. صورة مهزوزة ليست دليلاً.'
+      : 'الفيديو لا يحتوي إطارات كافية لاختيار صورة إثبات.';
+    return `<div class="card soft"><h3>صورة الإثبات</h3><p style="margin:0">${why}</p></div>`;
+  }
+  return `<div class="card">
+    <h3>صورة الإثبات</h3>
+    <div class="evpair">
+      <figure><img src="${ev.clean}" alt="الإطار الأصلي"><figcaption>الإطار الأصلي</figcaption></figure>
+      <figure><img src="${ev.skel}" alt="نفس الإطار مع الهيكل والقياسات"><figcaption>نفس الإطار مع الهيكل والقياسات</figcaption></figure>
+    </div>
+    <p class="hint" style="margin:8px 0 0">${ev.why}</p>
+    <p class="hint" style="margin:4px 0 0">الخطوط البرتقالية هي ما بُنيت عليه الأرقام: خط الورك–الكاحل لمحاذاة الركبة، نقطتا الكاحل لعرض قاعدة المشي، خطا الكتف والحوض للتماثل، ومحور القدم من الكعب إلى الأصابع لاتجاه القدم.</p>
+    <label class="hint" style="display:block;margin:10px 0 4px">اختر إطاراً آخر إذا أردت (${ev.index + 1} من ${ev.count})</label>
+    <input type="range" id="evRange" min="0" max="${Math.max(0, ev.count - 1)}" value="${ev.index}" style="width:100%">
+  </div>`;
+}
+
+async function refreshEvidence(r, idx) {
+  state.evidence = await buildEvidence(r, idx);
+  renderResults(r);
 }
 
 function renderResults(r) {
@@ -2557,6 +2778,9 @@ function renderResults(r) {
     if (!state.session.done.includes(r.view)) state.session.done.push(r.view);
   }
   if (r.ok) {
+    $('resultBody').insertAdjacentHTML('beforeend', evidenceCard(r));
+    const evr = $('evRange');
+    if (evr) evr.addEventListener('change', () => { refreshEvidence(r, +evr.value); });
     recordSession(r);
     $('resultBody').insertAdjacentHTML('beforeend', `<div class="card soft"><div class="row"><span class="k">السجل على هذا الجهاز</span><span class="v">${historyOn() ? 'مفعّل' : 'متوقف'}</span></div>
       <p class="hint" style="margin:6px 0 10px">اختياري: يحفظ التاريخ والأرقام الأساسية داخل هذا المتصفح فقط، بلا حساب وبلا إرسال. تقدر تحذفه كله من زر واحد.</p>
@@ -2636,7 +2860,10 @@ function makeReportCanvas(r) {
     'لا يقيس حركة المفاصل ولا ارتفاع أصابع القدم ولا تأرجح الذراعين.',
     'المقارنة المفيدة هي مع قياس سابق لنفس الشخص بنفس إعداد التصوير.',
   ];
-  const H = 300 + 130 + (rows.length + extra.length) * 86 + 90 + cond.length * 52 + 80 + caveats.length * 52 + 190;
+  const ev = state.evidence && state.evidence.ok && state.evidence.imgClean && state.evidence.imgSkel
+    && state.evidence.imgClean.complete && state.evidence.imgSkel.complete ? state.evidence : null;
+  const evBlock = ev ? Math.round(((W - 2 * pad - 26) / 2) * 1.25) + 150 : 0;
+  const H = 300 + 130 + (rows.length + extra.length) * 86 + 90 + cond.length * 52 + 80 + caveats.length * 52 + 190 + evBlock;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -2686,6 +2913,24 @@ function makeReportCanvas(r) {
   g.fillStyle = '#4a4a45'; g.font = `400 29px ${FONT_STACK}`;
   for (const line of caveats) { g.fillText('• ' + line, R, y); y += 52; }
 
+  if (ev) {
+    y += 40;
+    g.fillStyle = '#1e1e1c'; g.font = `700 36px ${FONT_STACK}`;
+    g.fillText('صورة الإثبات', R, y);
+    y += 44;
+    const pw = (W - 2 * pad - 26) / 2, ph = pw * 1.25;
+    /* original on the right, the annotated twin on the left: reading order is right to left */
+    g.drawImage(ev.imgClean, pad + pw + 26, y, pw, ph);
+    g.drawImage(ev.imgSkel, pad, y, pw, ph);
+    g.fillStyle = '#4a4a45'; g.font = `400 26px ${FONT_STACK}`; g.textAlign = 'center';
+    g.fillText('الإطار الأصلي', pad + pw + 26 + pw / 2, y + ph + 34);
+    g.fillText('نفس الإطار مع الهيكل والقياسات', pad + pw / 2, y + ph + 34);
+    g.textAlign = 'right';
+    y += ph + 74;
+    g.fillStyle = '#6b6a63'; g.font = `400 25px ${FONT_STACK}`;
+    g.fillText(ev.why, R, y);
+    y += 40;
+  }
   y += 26;
   g.fillStyle = '#8a8577'; g.font = `400 26px ${FONT_STACK}`;
   g.fillText('الفيديو لم يُرفع إلى أي خادم، والتحليل جرى على هذا الجهاز.', R, y);
@@ -2939,7 +3184,13 @@ function loadHistory() {
   } catch (e) { return []; }
 }
 function saveHistory(arr) {
-  try { localStorage.setItem(HIST_KEY, JSON.stringify(arr.slice(-50))); } catch (e) {}
+  let rows = arr.slice(-50);
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(rows)); return; } catch (e) {}
+  /* evidence images are the heavy part: drop them from the oldest rows, keep the numbers */
+  for (let keep = rows.length - 1; keep >= 0; keep--) {
+    rows = rows.map((r, i) => (i < keep || !r.ev) ? r : { ...r, ev: null });
+    try { localStorage.setItem(HIST_KEY, JSON.stringify(rows)); return; } catch (e) {}
+  }
 }
 function sessionRow(r) {
   const m = r.metrics || {};
@@ -2952,6 +3203,9 @@ function sessionRow(r) {
     speed: m.speed, stepLength: m.stepLength, trunk: m.trunk, asym: m.asym,
     stepWidth: m.stepWidth, sway: m.sway,
     calMode: cal.mode, calConf: cal.confidence,
+    ev: (historyOn() && state.evidence && state.evidence.ok)
+      ? { t: state.evidence.t, why: state.evidence.why, clean: state.evidence.clean, skel: state.evidence.skel }
+      : null,
   };
 }
 function recordSession(r) {
