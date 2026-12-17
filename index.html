@@ -113,6 +113,29 @@ input[type=number]{
 ul.notmeasured{font-size:13.5px;color:#4a463c;margin:6px 0 0;padding-inline-start:18px}
 .viewer-msg[hidden]{display:none}
 
+/* replay */
+.replay-stage{position:relative;width:100%;aspect-ratio:3/4;background:#111;border-radius:18px;overflow:hidden;margin-bottom:12px}
+.replay-stage video{width:100%;height:100%;object-fit:contain;display:block}
+.replay-stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.hud{position:absolute;top:10px;inset-inline-start:10px;background:rgba(17,17,17,.62);color:#f4f1e8;
+  border-radius:12px;padding:8px 10px;font-size:11.5px;line-height:1.5;min-width:150px;backdrop-filter:blur(4px)}
+.hud-step{font-weight:700;font-size:12.5px;margin-bottom:4px}
+.hud-row{display:flex;justify-content:space-between;gap:10px}
+.hud-row b{font-weight:600}
+.transport{display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.tbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--card);border-radius:11px;
+  padding:9px 12px;font-family:inherit;font-size:13.5px;color:var(--ink)}
+.tbtn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.rates{display:flex;gap:6px}
+.rates .rate{min-width:56px}
+.scrub-label{display:block;font-size:13px;color:var(--muted);margin:6px 0 2px}
+input[type=range]{width:100%;accent-color:#2f6b52}
+/* HUD as a bottom strip so it never covers the walker's head */
+.hud{top:auto;bottom:10px;inset-inline-start:10px;inset-inline-end:10px;min-width:0;
+  display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:11px;padding:7px 9px}
+.hud-step{grid-column:1 / -1;margin-bottom:2px;font-size:12px}
+.hud-row{display:flex;justify-content:space-between;gap:6px}
+
 </style>
 </head>
 <body>
@@ -227,6 +250,47 @@ ul.notmeasured{font-size:13.5px;color:#4a463c;margin:6px 0 0;padding-inline-star
   <!-- 5. results -->
   <section class="screen" id="screen-results" hidden>
     <div id="resultBody"></div>
+  </section>
+
+
+  <!-- 5b. replay -->
+  <section class="screen" id="screen-replay" hidden>
+    <h2>إعادة المشاهدة</h2>
+    <p class="hint">الهيكل والأرقام مرتبطة بلحظتها في الفيديو. الأرقام التي تظهر بلا وحدة سببها أن الفيديو غير معاير.</p>
+
+    <div class="replay-stage" id="replayStage">
+      <video id="replayVideo" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="hud" id="hud">
+        <div class="hud-step" id="hudStep">الخطوة —</div>
+        <div class="hud-row"><span>الإيقاع</span><b id="hudCadence" dir="ltr">—</b></div>
+        <div class="hud-row"><span>زمن آخر خطوة</span><b id="hudStepTime" dir="ltr">—</b></div>
+        <div class="hud-row"><span>ميل الجذع</span><b id="hudTrunk" dir="ltr">—</b></div>
+        <div class="hud-row"><span>يمين / يسار</span><b id="hudLR" dir="ltr">—</b></div>
+      </div>
+    </div>
+
+    <div class="transport">
+      <button class="tbtn" id="playBtn">تشغيل</button>
+      <div class="rates" id="rates">
+        <button class="tbtn rate" data-rate="0.25">0.25×</button>
+        <button class="tbtn rate" data-rate="0.5">0.5×</button>
+        <button class="tbtn rate active" data-rate="1">1×</button>
+      </div>
+    </div>
+    <div class="transport">
+      <button class="tbtn" id="skelBtn">الهيكل: ظاهر</button>
+      <button class="tbtn" id="numBtn">الأرقام: ظاهرة</button>
+    </div>
+
+    <label class="scrub-label" for="stepRange">القفز إلى خطوة</label>
+    <input type="range" id="stepRange" min="0" max="0" value="0" step="1">
+    <p class="hint" id="stepLabel">—</p>
+
+    <div class="actions">
+      <button class="btn primary" id="backToResults">رجوع إلى الملخص</button>
+    </div>
+    <p class="fine">الفيديو لا يُرفع ولا يُخزَّن. هذه إعادة عرض لقياسات، وليست تشخيصاً.</p>
   </section>
 
   <!-- 6. about -->
@@ -409,7 +473,9 @@ export async function analyze({ video, view, heightCm, maxDuration = Infinity, o
         const p = lm[idx];
         pick[name] = { x: p.x * W, y: p.y * H, v: p.visibility ?? 1 };
       }
-      frames.push({ t: video.currentTime, p: pick });
+      // full landmark set, kept in normalized coordinates for the replay overlay
+      const all = lm.map((q) => [q.x, q.y, q.visibility ?? 1]);
+      frames.push({ t: video.currentTime, p: pick, all });
     }
     if (processed === 6) {
       const avg = costSum / 6;
@@ -571,7 +637,7 @@ function computeMetrics(frames, ctx) {
   const stepTimes = [];
   for (let i = 1; i < seq.length; i++) {
     const d = seq[i].t - seq[i - 1].t;
-    if (d > 0.2 && d < 1.8) stepTimes.push(d);
+    if (d > 0.2 && d < 1.2) stepTimes.push(d);
   }
 
   const stanceBy = { l: [], r: [] };
@@ -672,6 +738,13 @@ function computeMetrics(frames, ctx) {
       stepTimeL: ok && isFinite(stepL) ? stepL : null,
       stepTimeR: ok && isFinite(stepR) ? stepR : null,
     },
+    replay: {
+      W, H,
+      fps: targetFps,
+      frames: frames.map((f) => ({ t: +f.t.toFixed(3), lm: f.all.map(([x, y, v]) => [+x.toFixed(4), +y.toFixed(4), +v.toFixed(2)]) })),
+      steps: seq.map((e) => ({ t: +e.t.toFixed(3), side: e.side })),
+      toeoffs: { l: events.l.filter((e) => e.type === 'toeoff').map((e) => +e.t.toFixed(3)), r: events.r.filter((e) => e.type === 'toeoff').map((e) => +e.t.toFixed(3)) },
+    },
     bands: {
       cadence: ok ? Math.max(1.5, cadence * 0.02) : null,
       stepTime: 0.02,
@@ -691,7 +764,7 @@ function computeMetrics(frames, ctx) {
 /* app.js — UI flow for مِشية (gait analysis PWA) */
 
 const $ = (id) => document.getElementById(id);
-const screens = ['home', 'setup', 'capture', 'processing', 'results', 'about'];
+const screens = ['home', 'setup', 'capture', 'processing', 'results', 'replay', 'about'];
 const stack = [];
 let current = 'home';
 
@@ -1001,13 +1074,16 @@ function renderResults(r) {
   </div>`);
 
   parts.push(`<div class="actions">
-    <button class="btn primary" id="againBtn">تحليل فيديو آخر</button>
+    ${r.ok && r.replay ? '<button class="btn primary" id="replayBtn">إعادة المشاهدة مع الهيكل والأرقام</button>' : ''}
+    <button class="btn ${r.ok && r.replay ? 'ghost' : 'primary'}" id="againBtn">تحليل فيديو آخر</button>
     <button class="btn ghost" id="copyBtn">نسخ ملخص الأرقام</button>
   </div>
   <p class="fine">هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يغني عن تقييم مختص. الفيديو لم يُرفع إلى أي خادم.</p>`);
 
   $('resultBody').innerHTML = parts.join('');
   $('againBtn').addEventListener('click', () => { show('capture'); startCamera(); });
+  const rb = $('replayBtn');
+  if (rb) rb.addEventListener('click', () => openReplay(r));
   $('copyBtn').addEventListener('click', () => copySummary(r));
 }
 
@@ -1036,6 +1112,194 @@ async function copySummary(r) {
     ta.remove();
   }
 }
+
+
+
+/* ---------------- replay: skeleton + live numbers ---------------- */
+
+const CONN = [
+  [11, 12], [11, 23], [12, 24], [23, 24],
+  [23, 25], [25, 27], [27, 29], [29, 31],
+  [24, 26], [26, 28], [28, 30], [30, 32],
+  [11, 13], [13, 15], [12, 14], [14, 16],
+  [0, 11], [0, 12],
+];
+const L_SIDE = new Set([11, 13, 15, 23, 25, 27, 29, 31]);
+const R_SIDE = new Set([12, 14, 16, 24, 26, 28, 30, 32]);
+
+const replayState = { data: null, result: null, raf: 0, showSkel: true, showNums: true, rate: 1 };
+
+function nearestFrame(frames, t) {
+  let lo = 0, hi = frames.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].t < t) lo = mid + 1; else hi = mid;
+  }
+  const a = frames[Math.max(0, lo - 1)], b = frames[lo];
+  return (Math.abs(a.t - t) <= Math.abs(b.t - t)) ? a : b;
+}
+
+function openReplay(result) {
+  const data = result.replay;
+  if (!data || !data.frames || !data.frames.length) return;
+  replayState.data = data;
+  replayState.result = result;
+  replayState.rate = 1;
+  const v = $('replayVideo');
+  v.src = state.lastVideoUrl;
+  v.playbackRate = 1;
+  v.currentTime = Math.max(0, (data.steps[0] ? data.steps[0].t : 0) - 0.4);
+
+  const range = $('stepRange');
+  range.min = 0;
+  range.max = Math.max(0, data.steps.length - 1);
+  range.value = 0;
+  document.querySelectorAll('.rate').forEach((b) => b.classList.toggle('active', b.dataset.rate === '1'));
+  $('playBtn').textContent = 'تشغيل';
+  show('replay');
+  resizeCanvas();
+  drawLoop();
+}
+
+function resizeCanvas() {
+  const c = $('overlay');
+  const box = $('replayStage').getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.width = Math.round(box.width * dpr);
+  c.height = Math.round(box.height * dpr);
+}
+
+function fitTransform(canvas, W, H) {
+  const cw = canvas.width, ch = canvas.height;
+  const s = Math.min(cw / W, ch / H);
+  return { s, ox: (cw - W * s) / 2, oy: (ch - H * s) / 2 };
+}
+
+function trunkAt(lm, W, H) {
+  const g = (i) => ({ x: lm[i][0] * W, y: lm[i][1] * H, v: lm[i][2] });
+  const sl = g(11), sr = g(12), hl = g(23), hr = g(24);
+  if (Math.min(sl.v, sr.v, hl.v, hr.v) < 0.4) return null;
+  const sx = (sl.x + sr.x) / 2, sy = (sl.y + sr.y) / 2;
+  const hx = (hl.x + hr.x) / 2, hy = (hl.y + hr.y) / 2;
+  return Math.abs(Math.atan2(sx - hx, -(sy - hy)) * 180 / Math.PI);
+}
+
+function drawLoop() {
+  const v = $('replayVideo');
+  const c = $('overlay');
+  const ctx = c.getContext('2d');
+  const data = replayState.data;
+  if (!data) return;
+  const t = v.currentTime;
+
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  if (replayState.showSkel) {
+    const f = nearestFrame(data.frames, t);
+    const { s, ox, oy } = fitTransform(c, data.W, data.H);
+    const px = (p) => [ox + p[0] * data.W * s, oy + p[1] * data.H * s];
+    ctx.lineWidth = Math.max(2, c.width / 180);
+    ctx.lineCap = 'round';
+    for (const [a, b] of CONN) {
+      const pa = f.lm[a], pb = f.lm[b];
+      if (!pa || !pb || pa[2] < 0.3 || pb[2] < 0.3) continue;
+      const side = L_SIDE.has(a) && L_SIDE.has(b) ? 'l' : (R_SIDE.has(a) && R_SIDE.has(b) ? 'r' : 'c');
+      ctx.strokeStyle = side === 'l' ? 'rgba(120,214,167,.95)' : (side === 'r' ? 'rgba(240,190,110,.95)' : 'rgba(255,255,255,.85)');
+      ctx.beginPath();
+      const [x1, y1] = px(pa), [x2, y2] = px(pb);
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    for (const i of [0, 11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]) {
+      const p = f.lm[i];
+      if (!p || p[2] < 0.3) continue;
+      const [x, y] = px(p);
+      ctx.fillStyle = L_SIDE.has(i) ? '#78d6a7' : (R_SIDE.has(i) ? '#f0be6e' : '#ffffff');
+      ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, c.width / 150), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  if (replayState.showNums) updateHud(t);
+  replayState.raf = requestAnimationFrame(drawLoop);
+}
+
+function updateHud(t) {
+  const data = replayState.data;
+  const steps = data.steps;
+  let idx = -1;
+  for (let i = 0; i < steps.length; i++) if (steps[i].t <= t) idx = i;
+  const done = idx + 1;
+
+  const times = [];
+  for (let i = 1; i <= idx; i++) times.push(steps[i].t - steps[i - 1].t);
+  const recent = times.slice(-6).filter((d) => d > 0.2 && d < 1.2);
+  const cadence = recent.length ? 60 / (recent.reduce((a, b) => a + b, 0) / recent.length) : null;
+  const lastStep = idx >= 1 ? steps[idx].t - steps[idx - 1].t : null;
+
+  const lTimes = [], rTimes = [];
+  for (let i = 1; i <= idx; i++) {
+    const d = steps[i].t - steps[i - 1].t;
+    if (d < 0.2 || d > 1.2) continue;   // same plausibility filter as the summary
+    if (steps[i].side === 'l') lTimes.push(d); else rTimes.push(d);
+  }
+  const m = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+
+  const f = nearestFrame(data.frames, t);
+  const trunk = trunkAt(f.lm, data.W, data.H);
+
+  $('hudStep').textContent = done ? `الخطوة ${done} من ${steps.length}` : 'قبل أول خطوة';
+  $('hudCadence').textContent = cadence ? `${Math.round(cadence)} خطوة/د` : '—';
+  $('hudStepTime').textContent = lastStep ? `${lastStep.toFixed(2)} ث` : '—';
+  $('hudTrunk').textContent = trunk === null ? '—' : `${trunk.toFixed(0)}°`;
+  $('hudLR').textContent = (m(lTimes) && m(rTimes))
+    ? `${m(rTimes).toFixed(2)} / ${m(lTimes).toFixed(2)} ث`
+    : '—';
+
+  $('stepLabel').textContent = done
+    ? `الخطوة ${done} من ${steps.length} — ${steps[idx].side === 'l' ? 'يسار' : 'يمين'}`
+    : 'لم تبدأ الخطوات بعد';
+}
+
+$('playBtn').addEventListener('click', () => {
+  const v = $('replayVideo');
+  if (v.paused) { v.playbackRate = replayState.rate; v.play(); $('playBtn').textContent = 'إيقاف مؤقت'; }
+  else { v.pause(); $('playBtn').textContent = 'تشغيل'; }
+});
+
+document.querySelectorAll('.rate').forEach((b) => b.addEventListener('click', () => {
+  replayState.rate = parseFloat(b.dataset.rate);
+  $('replayVideo').playbackRate = replayState.rate;
+  document.querySelectorAll('.rate').forEach((x) => x.classList.toggle('active', x === b));
+}));
+
+$('skelBtn').addEventListener('click', () => {
+  replayState.showSkel = !replayState.showSkel;
+  $('skelBtn').textContent = `الهيكل: ${replayState.showSkel ? 'ظاهر' : 'مخفي'}`;
+});
+
+$('numBtn').addEventListener('click', () => {
+  replayState.showNums = !replayState.showNums;
+  $('numBtn').textContent = `الأرقام: ${replayState.showNums ? 'ظاهرة' : 'مخفية'}`;
+  $('hud').style.display = replayState.showNums ? '' : 'none';
+});
+
+$('stepRange').addEventListener('input', (e) => {
+  const i = parseInt(e.target.value, 10);
+  const st = replayState.data && replayState.data.steps[i];
+  if (!st) return;
+  const v = $('replayVideo');
+  v.pause();
+  $('playBtn').textContent = 'تشغيل';
+  v.currentTime = Math.max(0, st.t - 0.28);
+  updateHud(v.currentTime);
+});
+
+$('backToResults').addEventListener('click', () => {
+  $('replayVideo').pause();
+  cancelAnimationFrame(replayState.raf);
+  show('results');
+});
+
+window.addEventListener('resize', () => { if (current === 'replay') resizeCanvas(); });
 
 /* ---------------- offline / PWA ---------------- */
 if ('serviceWorker' in navigator) {
