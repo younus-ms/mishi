@@ -158,6 +158,11 @@ input[type=range]{width:100%;accent-color:#2f6b52}
   .pane{flex:0 0 auto;width:100%;aspect-ratio:4/3}
 }
 
+/* calibration screen: tap two floor points on a paused frame */
+.calwrap{position:relative;border-radius:14px;overflow:hidden;background:#111;margin-bottom:8px}
+.calwrap video{display:block;width:100%}
+.calwrap canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:manipulation}
+
 </style>
 </head>
 <body>
@@ -204,9 +209,25 @@ input[type=range]{width:100%;accent-color:#2f6b52}
       </div>
 
       <div class="field">
+        <label>المعايرة — كيف نحوّل البكسل إلى سنتيمترات</label>
+        <div class="segmented" id="calChoice">
+          <button class="seg active" data-cal="ground">مسافة أرضية</button>
+          <button class="seg" data-cal="height">طول الشخص</button>
+          <button class="seg" data-cal="none">بدون</button>
+        </div>
+        <p class="hint" id="calHint">مسافة أرضية معروفة هي الأدق: علامتان على الأرض على خط المشي، ثم تلمس نقطتيهما على صورة من الفيديو.</p>
+      </div>
+
+      <div class="field" id="groundField">
+        <label for="markerInput">المسافة بين العلامتين (متر)</label>
+        <input id="markerInput" type="number" inputmode="decimal" min="0.5" max="10" step="0.1" value="2">
+        <p class="hint">ضع شريطاً لاصقاً على الأرض عند طرفَي المسافة، على خط المشي نفسه.</p>
+      </div>
+
+      <div class="field" id="heightField" hidden>
         <label for="heightInput">طول الشخص (سم)</label>
         <input id="heightInput" type="number" inputmode="numeric" min="100" max="220" step="1" placeholder="مثال: 172">
-        <p class="hint">يُستخدم لتحويل البكسل إلى سنتيمترات. بدونه تظهر المقاييس الزمنية فقط.</p>
+        <p class="hint">أسرع من المسافة الأرضية وأقل دقة، ويُعرض على أنه تقديري.</p>
       </div>
     </div>
 
@@ -219,6 +240,7 @@ input[type=range]{width:100%;accent-color:#2f6b52}
         <li>في العرض الجانبي: اجعل الشخص يمشي موازياً للكاميرا ويمرّ أمامها.</li>
         <li>في العرض الأمامي: يمشي نحو الكاميرا أو بعيداً عنها.</li>
         <li>إضاءة جيدة، وملابس تسمح برؤية القدمين، وخلفية غير مزدحمة.</li>
+        <li>إذا اخترت المعايرة بمسافة أرضية: اجعل العلامتين ظاهرتين في الإطار في لحظة واحدة على الأقل.</li>
         <li>سجّل 6–10 ثوانٍ من المشي المنتظم، بدون بداية أو نهاية أو التفاف.</li>
       </ul>
       <svg viewBox="0 0 320 120" class="diagram" role="img" aria-label="رسم توضيحي: هاتف على حامل على الجانب ومسار مشي مستقيم">
@@ -238,6 +260,23 @@ input[type=range]{width:100%;accent-color:#2f6b52}
     <div class="actions">
       <button class="btn primary" id="toCaptureBtn">متابعة إلى التصوير</button>
     </div>
+  </section>
+
+  <!-- 2b. calibration: two taps on the floor -->
+  <section class="screen" id="screen-calibrate" hidden>
+    <h2>المعايرة بمسافة أرضية</h2>
+    <p class="lead">المس نقطتين على الأرض بينهما المسافة المعروفة، على خط المشي نفسه وقريباً من منتصف المسار الذي مشى عليه الشخص.</p>
+    <div class="calwrap" id="calWrap">
+      <video id="calVideo" playsinline muted></video>
+      <canvas id="calCanvas"></canvas>
+    </div>
+    <p class="hint" id="calMsg">المس النقطة الأولى على الأرض.</p>
+    <div class="actions">
+      <button class="btn primary" id="calDoneBtn" disabled>متابعة التحليل</button>
+      <button class="btn ghost" id="calResetBtn">إعادة النقطتين</button>
+      <button class="btn ghost" id="calSkipBtn">تخطي: مقاييس زمنية فقط</button>
+    </div>
+    <p class="fine">إذا لم تكن العلامتان واضحتين في الصورة، تخطَّ المعايرة: ستحصل على الأزمنة بدون سنتيمترات، وهذا أفضل من رقم مخترع.</p>
   </section>
 
   <!-- 3. capture -->
@@ -470,7 +509,7 @@ const mean = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 let ctxRetried = false;
-export async function analyze({ video, view, heightCm, maxDuration = Infinity, onProgress = () => {}, onStage = () => {} }) {
+export async function analyze({ video, view, heightCm, calibration = null, maxDuration = Infinity, onProgress = () => {}, onStage = () => {} }) {
   const model = await loadModel('lite', onStage);
   const W = video.videoWidth;
   const H = video.videoHeight;
@@ -522,7 +561,7 @@ export async function analyze({ video, view, heightCm, maxDuration = Infinity, o
     ctxRetried = true;
     landmarker = null;
     window.GAIT_DELEGATE = 'CPU';
-    return analyze({ video, view, heightCm, maxDuration, onProgress, onStage });
+    return analyze({ video, view, heightCm, calibration, maxDuration, onProgress, onStage });
   }
   const targetFps = Math.round(1 / step);
   const wall = (performance.now() - t0) / 1000;
@@ -540,7 +579,7 @@ export async function analyze({ video, view, heightCm, maxDuration = Infinity, o
   }
 
   onProgress(0.82);
-  const metrics = computeMetrics(frames, { W, H, view, heightCm, targetFps, perFrameMs, duration });
+  const metrics = computeMetrics(frames, { W, H, view, heightCm, calibration, targetFps, perFrameMs, duration });
   metrics.meta.wallSeconds = +wall.toFixed(1);
   onProgress(0.95);
   return metrics;
@@ -695,27 +734,61 @@ function computeMetrics(frames, ctx) {
   const stanceFrac = (isFinite(stanceRaw) && isFinite(stride) && stride > 0) ? stanceRaw / stride : NaN;
   const stance = (stanceFrac > 0.45 && stanceFrac < 0.78) ? stanceRaw : null;
 
-  const heightM = heightCm ? heightCm / 100 : null;
-  const mPerPx = (heightM && subjectPx > 0) ? (heightM * 0.93) / subjectPx : null;
+  /* ---- calibration: pixels to metres, or an honest refusal to convert ---- */
+  const cal = ctx.calibration || { mode: 'none' };
+  const hStd = Math.sqrt(mean(heightsPx.map((h) => (h - subjectPx) ** 2)));
+  const sizeCv = subjectPx > 0 ? hStd / subjectPx : NaN;
+  const hipX = frames.map((f) => {
+    const l = f.p.lHip, r = f.p.rHip;
+    if (!l || !r || l.v < 0.35 || r.v < 0.35) return NaN;
+    return (l.x + r.x) / 2;
+  }).filter(isFinite);
+  const travelBodies = (hipX.length > 5 && subjectPx > 0)
+    ? (pct(hipX, 0.95) - pct(hipX, 0.05)) / subjectPx : 0;
 
-  let speed = null;
-  if (view === 'side' && mPerPx) {
-    const pts = frames.map((f) => {
-      const l = f.p.lHip, r = f.p.rHip;
-      if (!l || !r || l.v < 0.35 || r.v < 0.35) return null;
-      return [(l.x + r.x) / 2, f.t];
-    }).filter(Boolean);
-    if (pts.length > 10) {
-      const mt = mean(pts.map((p) => p[1]));
-      const mx = mean(pts.map((p) => p[0]));
-      let num = 0, den = 0;
-      for (const [x, t] of pts) { num += (t - mt) * (x - mx); den += (t - mt) ** 2; }
-      const slope = den ? num / den : 0;
-      const v = Math.abs(slope) * mPerPx;
-      if (v > 0.3 && v < 2.5) speed = v;
-    }
+  const heightM = cal.heightCm ? cal.heightCm / 100 : null;
+  let mPerPx = null;
+  let calMode = 'none';
+  let calConfidence = 'none';
+  let calReason = 'لم تُدخَل معايرة، لذلك تظهر المقاييس الزمنية فقط.';
+
+  if (cal.mode === 'ground' && cal.pxDist > 0 && cal.metres > 0) {
+    calMode = 'ground';
+    mPerPx = cal.metres / cal.pxDist;
+    if (sizeCv <= 0.10 && travelBodies >= 1.2) calConfidence = 'high';
+    else if (sizeCv <= 0.20 && travelBodies >= 0.6) calConfidence = 'medium';
+    else calConfidence = 'low';
+    calReason = sizeCv > 0.20
+      ? 'حجم الشخص في الإطار تغيّر كثيراً، أي أنه اقترب من الكاميرا أو ابتعد عنها أثناء المشي.'
+      : (travelBodies < 0.6 ? 'المشي داخل الإطار كان قصيراً جداً بالنسبة لحجم الجسم.' : '');
+  } else if (cal.mode === 'height' && heightM && subjectPx > 0) {
+    calMode = 'height';
+    mPerPx = (heightM * 0.93) / subjectPx;
+    if (sizeCv <= 0.12 && travelBodies >= 0.8) calConfidence = 'medium';
+    else calConfidence = 'low';
+    calReason = sizeCv > 0.12
+      ? 'حجم الشخص في الإطار تغيّر، والطول وحده لا يعوّض ذلك.'
+      : (travelBodies < 0.8 ? 'المشي داخل الإطار كان قصيراً جداً بالنسبة لحجم الجسم.' : '');
   }
-  const stepLength = (speed && meanStep) ? speed * meanStep : null;
+  if (calConfidence === 'low') mPerPx = null;
+
+  /* step length: how far the body advances between two consecutive footfalls */
+  let stepLengthPx = null;
+  if (seq.length > 2) {
+    const dxs = [];
+    for (let i = 1; i < seq.length; i++) {
+      const a = frames[seq[i - 1].i], b = frames[seq[i].i];
+      if (!a || !b) continue;
+      const ax = (a.p.lHip.x + a.p.rHip.x) / 2, bx = (b.p.lHip.x + b.p.rHip.x) / 2;
+      if (isFinite(ax) && isFinite(bx)) dxs.push(Math.abs(bx - ax));
+    }
+    if (dxs.length > 1) stepLengthPx = median(dxs);
+  }
+
+  let stepLength = (mPerPx && stepLengthPx && view === 'side') ? stepLengthPx * mPerPx : null;
+  if (stepLength !== null && (stepLength < 0.2 || stepLength > 1.5)) stepLength = null;
+  let speed = (stepLength !== null && isFinite(meanStep) && meanStep > 0) ? stepLength / meanStep : null;
+  if (speed !== null && (speed < 0.3 || speed > 2.5)) speed = null;
 
   let trunk = null;
   if (view === 'side') {
@@ -755,6 +828,15 @@ function computeMetrics(frames, ctx) {
       subjectPctOfFrame: Math.round((subjectPx / H) * 100),
       steps: seq.length,
       calibrated: !!mPerPx,
+      calibration: {
+        mode: calMode,
+        confidence: calConfidence,
+        reason: calReason,
+        metres: cal.mode === 'ground' ? cal.metres : null,
+        heightCm: cal.mode === 'height' ? cal.heightCm : null,
+        sizeCv: isFinite(sizeCv) ? +sizeCv.toFixed(3) : null,
+        travelBodies: +travelBodies.toFixed(2),
+      },
     },
     metrics: {
       cadence: ok ? cadence : null,
@@ -795,7 +877,7 @@ function computeMetrics(frames, ctx) {
 /* app.js — UI flow for مِشية (gait analysis PWA) */
 
 const $ = (id) => document.getElementById(id);
-const screens = ['home', 'setup', 'capture', 'processing', 'results', 'replay', 'about'];
+const screens = ['home', 'setup', 'calibrate', 'capture', 'processing', 'results', 'replay', 'about'];
 const stack = [];
 let current = 'home';
 
@@ -809,6 +891,8 @@ const state = {
   cancelled: false,
   lastResult: null,
   lastVideoUrl: null,
+  pendingBlob: null,
+  cal: { mode: 'ground', metres: 2, heightCm: null, pxDist: null, points: [] },
 };
 
 function show(name, push = true) {
@@ -841,9 +925,36 @@ document.querySelectorAll('.seg').forEach((btn) => {
   });
 });
 
+/* calibration choice: ground marker (default), body height, or none */
+const CAL_HINTS = {
+  ground: 'مسافة أرضية معروفة هي الأدق: علامتان على الأرض على خط المشي، ثم تلمس نقطتيهما على صورة من الفيديو.',
+  height: 'طول الشخص يقدّر المقياس من حجمه في الإطار. أسرع، لكنه أقل دقة ويُعرض على أنه تقديري.',
+  none: 'بدون معايرة تظهر المقاييس الزمنية فقط: الإيقاع وزمن الخطوة والارتكاز. لا سنتيمترات ولا سرعة.',
+};
+function syncCalFields() {
+  const m = state.cal.mode;
+  $('groundField').hidden = m !== 'ground';
+  $('heightField').hidden = m !== 'height';
+  $('calHint').textContent = CAL_HINTS[m];
+}
+document.querySelectorAll('#calChoice .seg').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#calChoice .seg').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.cal.mode = btn.dataset.cal;
+    syncCalFields();
+  });
+});
+syncCalFields();
+
 $('toCaptureBtn').addEventListener('click', () => {
   const h = parseInt($('heightInput').value, 10);
   state.heightCm = (h >= 100 && h <= 220) ? h : null;
+  const d = parseFloat($('markerInput').value);
+  state.cal.metres = (isFinite(d) && d >= 0.5 && d <= 10) ? d : 2;
+  state.cal.heightCm = state.heightCm;
+  state.cal.pxDist = null;
+  state.cal.points = [];
   show('capture');
   startCamera();
 });
@@ -938,8 +1049,99 @@ $('fileInput').addEventListener('change', (e) => {
   if (f) runAnalysis(f);
 });
 
+/* ---------------- calibration: two taps on the floor ---------------- */
+function openCalibration(blob) {
+  if (state.stream) {
+    state.stream.getTracks().forEach((t) => t.stop());
+    state.stream = null;
+  }
+  state.pendingBlob = blob;
+  if (state.lastVideoUrl) URL.revokeObjectURL(state.lastVideoUrl);
+  const url = URL.createObjectURL(blob);
+  state.lastVideoUrl = url;
+  state.cal.points = [];
+  state.cal.pxDist = null;
+  $('calDoneBtn').disabled = true;
+  $('calMsg').textContent = 'المس النقطة الأولى على الأرض.';
+  const v = $('calVideo');
+  v.src = url;
+  v.onloadedmetadata = () => {
+    v.currentTime = Math.min(Math.max(0.5, v.duration * 0.4), Math.max(0, v.duration - 0.2));
+    drawCal();
+  };
+  v.onseeked = () => drawCal();
+  show('calibrate');
+}
+
+function drawCal() {
+  const v = $('calVideo');
+  const c = $('calCanvas');
+  if (!v.videoWidth || !v.videoHeight) return;
+  if (c.width !== v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; }
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  const pts = state.cal.points;
+  const dot = Math.max(8, c.width / 90);
+  for (const p of pts) {
+    g.beginPath(); g.arc(p.x * c.width, p.y * c.height, dot, 0, Math.PI * 2);
+    g.fillStyle = '#ffffff'; g.fill();
+    g.lineWidth = dot / 2; g.strokeStyle = '#1f7a52'; g.stroke();
+  }
+  if (pts.length === 2) {
+    g.beginPath();
+    g.moveTo(pts[0].x * c.width, pts[0].y * c.height);
+    g.lineTo(pts[1].x * c.width, pts[1].y * c.height);
+    g.lineWidth = Math.max(3, c.width / 300); g.strokeStyle = '#78d6a7'; g.stroke();
+  }
+}
+
+$('calCanvas').addEventListener('click', (e) => {
+  if (state.cal.points.length >= 2) return;
+  const c = $('calCanvas');
+  const r = c.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const x = (e.clientX - r.left) / r.width;
+  const y = (e.clientY - r.top) / r.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  state.cal.points.push({ x, y });
+  drawCal();
+  if (state.cal.points.length === 1) {
+    $('calMsg').textContent = 'المس النقطة الثانية عند الطرف الآخر للمسافة المعروفة.';
+  } else {
+    const v = $('calVideo');
+    const [a, b] = state.cal.points;
+    const px = Math.hypot((b.x - a.x) * v.videoWidth, (b.y - a.y) * v.videoHeight);
+    state.cal.pxDist = px;
+    $('calDoneBtn').disabled = false;
+    $('calMsg').textContent = `تم. ستُحسب المسافة بين النقطتين على أنها ${state.cal.metres} متر. راجع أن النقطتين على خط المشي ثم تابع.`;
+  }
+});
+
+$('calResetBtn').addEventListener('click', () => {
+  state.cal.points = [];
+  state.cal.pxDist = null;
+  $('calDoneBtn').disabled = true;
+  $('calMsg').textContent = 'المس النقطة الأولى على الأرض.';
+  drawCal();
+});
+
+$('calSkipBtn').addEventListener('click', () => {
+  state.cal.mode = 'none';
+  state.cal.pxDist = null;
+  const blob = state.pendingBlob;
+  state.pendingBlob = null;
+  if (blob) runAnalysis(blob);
+});
+
+$('calDoneBtn').addEventListener('click', () => {
+  const blob = state.pendingBlob;
+  state.pendingBlob = null;
+  if (blob) runAnalysis(blob);
+});
+
 /* ---------------- analysis ---------------- */
 async function runAnalysis(blob) {
+  if (state.cal.mode === 'ground' && !state.cal.pxDist) { openCalibration(blob); return; }
   if (state.stream) {
     state.stream.getTracks().forEach((t) => t.stop());
     state.stream = null;
@@ -975,6 +1177,9 @@ async function runAnalysis(blob) {
       video,
       view: state.view,
       heightCm: state.heightCm,
+      calibration: state.cal.mode === 'none'
+        ? { mode: 'none' }
+        : { mode: state.cal.mode, metres: state.cal.metres, pxDist: state.cal.pxDist, heightCm: state.heightCm },
       onProgress: (p) => {
         $('bar').style.width = Math.round(p * 100) + '%';
         if (p > 0.08 && p < 0.8) $('stageText').textContent = 'تحليل الإطارات وتحديد خطوات القدم…';
@@ -1062,8 +1267,8 @@ function renderResults(r) {
       ${metricCard('زمن الدورة', m.strideTime, 'ث', b.strideTime, 2)}
       ${metricCard('زمن الارتكاز', m.stanceTime, 'ث', b.stanceTime, 2, 'غير متاح: القدم لم تكن واضحة بما يكفي')}
       ${metricCard('زمن التأرجح', m.swingTime, 'ث', b.swingTime, 2, 'غير متاح: القدم لم تكن واضحة بما يكفي')}
-      ${metricCard('سرعة المشي', m.speed, 'م/ث', b.speed, 2, 'غير متاح: يحتاج طول الشخص ومشياً جانبياً أمام الكاميرا')}
-      ${metricCard('طول الخطوة', m.stepLength, 'م', b.stepLength, 2, 'غير متاح: يحتاج معايرة بالطول')}
+      ${metricCard('سرعة المشي', m.speed, 'م/ث', b.speed, 2, 'غير متاح: يحتاج معايرة مقبولة ومشياً جانبياً أمام الكاميرا')}
+      ${metricCard('طول الخطوة', m.stepLength, 'م', b.stepLength, 2, 'غير متاح: يحتاج معايرة مقبولة')}
       ${metricCard('ميل الجذع', m.trunk, '°', b.trunk, 0, 'من العرض الجانبي فقط')}
     </div>`);
 
@@ -1088,6 +1293,21 @@ function renderResults(r) {
     }
   }
 
+  const cal = r.meta.calibration || { mode: 'none', confidence: 'none' };
+  const calLabel = cal.mode === 'ground'
+    ? `مسافة أرضية ${fmt(cal.metres, 2)} م`
+    : cal.mode === 'height' ? `طول الشخص ${cal.heightCm} سم` : 'بدون معايرة';
+  const confLabel = { high: 'ثقة عالية', medium: 'ثقة متوسطة', low: 'ثقة منخفضة', none: 'لا توجد' }[cal.confidence] || 'لا توجد';
+  const unitsLive = r.meta.calibrated && cal.confidence !== 'low';
+  parts.push(`<div class="card soft">
+    <h3>المعايرة المستخدمة</h3>
+    <p style="margin:0 0 6px"><b>${calLabel}</b> — ${confLabel}.</p>
+    ${cal.reason ? `<p class="hint" style="margin:0 0 6px">${cal.reason}</p>` : ''}
+    <p class="hint" style="margin:0">${unitsLive
+      ? 'السرعة وطول الخطوة محسوبان من هذه المعايرة، وهامش الخطأ مذكور مع كل رقم. أي تغيير في إعداد التصوير يجعل المقارنة مع جلسة سابقة غير صحيحة.'
+      : 'لذلك لا تُعرض سرعة ولا طول خطوة: رقم بلا معايرة مقبولة أسوأ من لا رقم.'}</p>
+  </div>`);
+
   parts.push(`<div class="card">
     <h3>ما لم يقِسه هذا التحليل</h3>
     <ul class="notmeasured">
@@ -1101,7 +1321,7 @@ function renderResults(r) {
       <span>معدل التحليل: ${r.meta.fps} إطار/ث</span>
       <span>حجم الشخص في الإطار: ${r.meta.subjectPctOfFrame}%</span>
       <span>خطوات مكتشفة: ${r.meta.steps}</span>
-      <span>${r.meta.calibrated ? 'معايَر بالطول' : 'بدون معايرة (مقاييس زمنية فقط)'}</span>
+      <span>المعايرة: ${calLabel}</span>
     </p>
   </div>`);
 
@@ -1129,6 +1349,9 @@ async function copySummary(r) {
     m.speed !== null ? `السرعة: ${fmt(m.speed, 2)} م/ث` : null,
     m.stepLength !== null ? `طول الخطوة: ${fmt(m.stepLength, 2)} م` : null,
     m.trunk !== null ? `ميل الجذع: ${fmt(m.trunk, 0)}°` : null,
+    `المعايرة: ${(r.meta.calibration && r.meta.calibration.mode === 'ground')
+      ? 'مسافة أرضية ' + fmt(r.meta.calibration.metres, 2) + ' م'
+      : (r.meta.calibration && r.meta.calibration.mode === 'height') ? 'طول الشخص ' + r.meta.calibration.heightCm + ' سم' : 'بدون معايرة'}`,
     'هذه أرقام تقديرية من فيديو هاتف، وليست تشخيصاً طبياً.',
   ].filter(Boolean);
   const text = lines.join('\n');
