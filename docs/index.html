@@ -198,6 +198,7 @@ input[type=range]{width:100%;accent-color:#2f6b52}
     <div class="actions">
       <button class="btn primary" id="startBtn">ابدأ التحليل</button>
       <button class="btn ghost" id="aboutBtn">ما يقيسه التطبيق وما لا يقيسه</button>
+      <button class="btn ghost" id="historyBtn">السجل على هذا الجهاز</button>
     </div>
 
     <p class="fine">هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يقدّم تشخيصاً. الأرقام تقديرية وتعتمد على طريقة التصوير.</p>
@@ -376,6 +377,26 @@ input[type=range]{width:100%;accent-color:#2f6b52}
       <button class="btn primary" id="backToResults">رجوع إلى الملخص</button>
     </div>
     <p class="fine">الفيديو لا يُرفع ولا يُخزَّن. هذه إعادة عرض لقياسات، وليست تشخيصاً.</p>
+  </section>
+
+  <!-- 5c. on-device history (opt-in) -->
+  <section class="screen" id="screen-history" hidden>
+    <h2>السجل على هذا الجهاز</h2>
+    <p class="lead">اختياري بالكامل. يُخزَّن داخل متصفح هذا الهاتف فقط، بلا حساب وبلا مزامنة وبلا إرسال. أوقفه أو احذفه في أي وقت.</p>
+    <div class="card">
+      <div class="row"><span class="k">الحفظ</span><span class="v" id="histState">متوقف</span></div>
+      <div class="actions" style="margin-top:10px">
+        <button class="btn ghost" id="histToggle">تشغيل الحفظ</button>
+        <button class="btn ghost" id="histDelete">حذف كل السجل</button>
+      </div>
+      <p class="hint" id="histNote">عند تشغيل الحفظ تُضاف جلسة واحدة لكل تحليل ناجح: التاريخ والأرقام الأساسية فقط. لا يُحفظ الفيديو ولا أي صورة منه.</p>
+    </div>
+    <div class="card" id="histTrendCard" hidden>
+      <h3>اتجاه الإيقاع بين الجلسات</h3>
+      <canvas id="histTrend" height="180" style="width:100%;height:180px"></canvas>
+      <p class="hint" id="histTrendNote"></p>
+    </div>
+    <div id="histList"></div>
   </section>
 
   <!-- 6. about -->
@@ -1018,7 +1039,7 @@ function computeMetrics(frames, ctx) {
 import { analyze, loadModel, detectPose } from './gait.js';
 
 const $ = (id) => document.getElementById(id);
-const screens = ['home', 'setup', 'calibrate', 'capture', 'processing', 'results', 'replay', 'about'];
+const screens = ['home', 'setup', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'about'];
 const stack = [];
 let current = 'home';
 
@@ -1660,6 +1681,17 @@ function renderResults(r) {
   $('againBtn').addEventListener('click', () => { show('capture'); startCamera(); });
   const rb = $('replayBtn');
   if (rb) rb.addEventListener('click', () => openReplay(r));
+  if (r.ok) {
+    recordSession(r);
+    $('resultBody').insertAdjacentHTML('beforeend', `<div class="card soft"><div class="row"><span class="k">السجل على هذا الجهاز</span><span class="v">${historyOn() ? 'مفعّل' : 'متوقف'}</span></div>
+      <p class="hint" style="margin:6px 0 10px">اختياري: يحفظ التاريخ والأرقام الأساسية داخل هذا المتصفح فقط، بلا حساب وبلا إرسال. تقدر تحذفه كله من زر واحد.</p>
+      <button class="btn ghost" id="histToggleResults">${historyOn() ? 'إيقاف الحفظ' : 'تشغيل الحفظ'}</button></div>`);
+    $('histToggleResults').addEventListener('click', () => {
+      setHistoryOn(!historyOn());
+      if (historyOn()) recordSession(r);
+      renderResults(r);
+    });
+  }
   $('copyBtn').addEventListener('click', () => copySummary(r));
   const rep = $('reportBtn');
   if (rep) rep.addEventListener('click', () => shareReport(r));
@@ -1820,6 +1852,112 @@ async function copySummary(r) {
 }
 
 
+
+/* ---------------- opt-in on-device history ---------------- */
+const HIST_KEY = 'mishi.history.v1';
+const HIST_ON = 'mishi.history.enabled';
+
+function historyOn() {
+  try { return localStorage.getItem(HIST_ON) === '1'; } catch (e) { return false; }
+}
+function setHistoryOn(on) {
+  try { localStorage.setItem(HIST_ON, on ? '1' : '0'); } catch (e) {}
+}
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(HIST_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function saveHistory(arr) {
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(arr.slice(-50))); } catch (e) {}
+}
+function sessionRow(r) {
+  const m = r.metrics || {};
+  const cal = (r.meta && r.meta.calibration) || {};
+  return {
+    t: Date.now(),
+    view: r.view,
+    cadence: m.cadence, stepTime: m.stepTime, strideTime: m.strideTime,
+    stanceTime: m.stanceTime, swingTime: m.swingTime,
+    speed: m.speed, stepLength: m.stepLength, trunk: m.trunk, asym: m.asym,
+    calMode: cal.mode, calConf: cal.confidence,
+  };
+}
+function recordSession(r) {
+  if (!historyOn() || !r || !r.ok || r.__recorded) return false;
+  r.__recorded = true;
+  const arr = loadHistory();
+  arr.push(sessionRow(r));
+  saveHistory(arr);
+  return true;
+}
+
+function renderHistory() {
+  const arr = loadHistory();
+  $('histState').textContent = historyOn() ? 'مفعّل — يُحفظ على هذا الجهاز فقط' : 'متوقف (الافتراضي)';
+  $('histToggle').textContent = historyOn() ? 'إيقاف الحفظ' : 'تشغيل الحفظ';
+  const list = $('histList');
+  if (!arr.length) {
+    list.innerHTML = '<div class="card"><p class="hint" style="margin:0">لا توجد جلسات محفوظة. عند تشغيل الحفظ تظهر هنا جلسة لكل تحليل ناجح.</p></div>';
+    $('histTrendCard').hidden = true;
+    return;
+  }
+  const rows = arr.slice().reverse().map((h) => {
+    const d = new Date(h.t);
+    const ds = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const bits = [];
+    if (h.cadence !== null && h.cadence !== undefined) bits.push(`الإيقاع ${Math.round(h.cadence)}`);
+    if (h.stepTime !== null && h.stepTime !== undefined) bits.push(`زمن الخطوة ${h.stepTime.toFixed(2)} ث`);
+    if (h.speed !== null && h.speed !== undefined) bits.push(`السرعة ${h.speed.toFixed(2)} م/ث`);
+    if (h.asym !== null && h.asym !== undefined) bits.push(`الفرق ${Math.round(h.asym * 100)}%`);
+    return `<div class="card" style="padding:12px 14px"><div class="row"><span class="k">${ds}</span><span class="v">${h.view === 'side' ? 'جانبي' : 'أمامي'}</span></div>
+      <p class="hint" style="margin:6px 0 0">${bits.join(' · ') || 'أرقام غير مكتملة'}</p></div>`;
+  }).join('');
+  list.innerHTML = rows;
+
+  const vals = arr.map((h) => h.cadence).filter((v) => v !== null && v !== undefined);
+  const card = $('histTrendCard');
+  if (vals.length < 2) { card.hidden = true; return; }
+  card.hidden = false;
+  const c = $('histTrend');
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = c.clientWidth || 320, h = 180;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, w, h);
+  const pad = 26;
+  const lo = Math.min(...vals) - 5, hi = Math.max(...vals) + 5;
+  const X = (i) => pad + (i * (w - pad * 2)) / Math.max(1, vals.length - 1);
+  const Y = (v) => h - pad - ((v - lo) / Math.max(1e-6, hi - lo)) * (h - pad * 2);
+  g.strokeStyle = '#cfcabc'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(pad, h - pad); g.lineTo(w - pad, h - pad); g.stroke();
+  g.strokeStyle = '#2f6b52'; g.lineWidth = 2.5;
+  g.beginPath();
+  vals.forEach((v, i) => { const x = X(i), y = Y(v); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+  g.fillStyle = '#2f6b52';
+  vals.forEach((v, i) => { g.beginPath(); g.arc(X(i), Y(v), 3, 0, Math.PI * 2); g.fill(); });
+  g.fillStyle = '#6b6a63'; g.font = '11px sans-serif'; g.textAlign = 'left';
+  g.fillText(String(Math.round(hi)), 2, pad);
+  g.fillText(String(Math.round(lo)), 2, h - pad);
+  $('histTrendNote').textContent = `${vals.length} جلسة، من ${Math.round(vals[0])} إلى ${Math.round(vals[vals.length - 1])} خطوة/دقيقة. الاتجاه للمقارنة مع نفسك فقط، وليس حكماً على الحالة.`;
+}
+
+$('historyBtn').addEventListener('click', () => { renderHistory(); show('history'); });
+$('histToggle').addEventListener('click', () => {
+  const next = !historyOn();
+  setHistoryOn(next);
+  if (next && state.lastResult && state.lastResult.ok) recordSession(state.lastResult);
+  renderHistory();
+});
+$('histDelete').addEventListener('click', () => {
+  if (!confirm('حذف كل الجلسات المحفوظة على هذا الجهاز؟')) return;
+  saveHistory([]);
+  renderHistory();
+});
 
 /* ---------------- replay: skeleton + live numbers ---------------- */
 
