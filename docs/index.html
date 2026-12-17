@@ -173,6 +173,17 @@ input[type=range]{width:100%;accent-color:#2f6b52}
 .rec-info{position:absolute;top:8px;inset-inline-start:8px;padding:4px 9px;border-radius:999px;
   font-size:11.5px;background:rgba(17,17,17,.6);color:#f4f1e8}
 
+/* interpretation rows */
+.interp{display:flex;flex-direction:column;gap:6px}
+.interp-row{display:grid;grid-template-columns:1.3fr .8fr 1fr auto;gap:6px;align-items:center;
+  background:#fff;border-radius:10px;padding:7px 9px;font-size:12px}
+.interp-row .k{color:var(--ink)}
+.interp-row .v{font-weight:700;text-align:left}
+.interp-row .r{color:var(--muted);text-align:left;font-size:11px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10.5px}
+.chip.ok{background:#e3f1e9;color:#1f6b4b}
+.chip.warn{background:#f7e8d6;color:#8a4b12}
+
 </style>
 </head>
 <body>
@@ -233,6 +244,12 @@ input[type=range]{width:100%;accent-color:#2f6b52}
         <label for="markerInput">المسافة بين العلامتين (متر)</label>
         <input id="markerInput" type="number" inputmode="decimal" min="0.5" max="10" step="0.1" value="2">
         <p class="hint">ضع شريطاً لاصقاً على الأرض عند طرفَي المسافة، على خط المشي نفسه.</p>
+      </div>
+
+      <div class="field">
+        <label for="ageInput">العمر (اختياري)</label>
+        <input id="ageInput" type="number" inputmode="numeric" min="10" max="100" step="1" placeholder="مثال: 45">
+        <p class="hint">يُستخدم لمقارنة الأرقام بمدى فئتك العمرية. لا يُخزَّن إلا إذا شغّلت السجل.</p>
       </div>
 
       <div class="field" id="heightField" hidden>
@@ -820,6 +837,191 @@ function contacts(frames, yl, yr, liftThr, minRun = 2) {
   return { on, events };
 }
 
+
+/* ------------------------------------------------------------------ *
+ * Deterministic interpretation + perspective-grouped recommendations.
+ * No model call, no network: pure functions over the numbers this app
+ * already produced. Every reference range carries its source.
+ * ------------------------------------------------------------------ */
+
+const AGE_NORMS = {
+  source: 'Mobbs et al., Sensors 2025;25(2):581 — 313 healthy adults, IMU over a 50 m walk',
+  url: 'https://doi.org/10.3390/s25020581',
+  bands: [
+    { label: '18–20', min: 18, max: 20, cadence: [105.83, 8.02], stepLength: [0.70, 0.12], speed: [1.21, 0.19] },
+    { label: '21–30', min: 21, max: 30, cadence: [108.40, 9.17], stepLength: [0.73, 0.14], speed: [1.30, 0.25] },
+    { label: '31–40', min: 31, max: 40, cadence: [111.87, 8.86], stepLength: [0.72, 0.17], speed: [1.34, 0.28] },
+    { label: '41–50', min: 41, max: 50, cadence: [111.75, 9.24], stepLength: [0.72, 0.14], speed: [1.35, 0.23] },
+    { label: '51–60', min: 51, max: 60, cadence: [110.05, 9.47], stepLength: [0.71, 0.17], speed: [1.32, 0.31] },
+    { label: '61–70', min: 61, max: 70, cadence: [115.91, 7.85], stepLength: [0.67, 0.15], speed: [1.32, 0.25] },
+    { label: '71–80', min: 71, max: 80, cadence: [111.05, 12.49], stepLength: [0.60, 0.19], speed: [1.16, 0.30] },
+  ],
+};
+
+const STANCE_REF = {
+  mean: 60, lo: 55, hi: 65,
+  source: 'AAPMR KnowledgeNow, Biomechanics of Normal Gait (2025): about 60% of the cycle in stance, 40% in swing; Atlas of Limb Prosthetics ch.13 says the same',
+  url: 'https://now.aapmr.org/biomechanics-normal-gait/',
+  note: 'النسبة 60/40 من المصدرين، وهامش 55–65% اختاره التطبيق ولم يأتِ من دراسة.',
+};
+
+function pooledNorm() {
+  const bands = AGE_NORMS.bands;
+  const pool = (key) => {
+    const means = bands.map((b) => b[key][0]);
+    const sds = bands.map((b) => b[key][1]);
+    const m = means.reduce((a, b) => a + b, 0) / means.length;
+    const v = sds.reduce((a, b) => a + b * b, 0) / sds.length;
+    return [m, Math.sqrt(v)];
+  };
+  return { label: 'البالغين (مجمّع من فئات الدراسة)', cadence: pool('cadence'), stepLength: pool('stepLength'), speed: pool('speed') };
+}
+
+function bandFor(age) {
+  if (!age || age < 18) return { norm: pooledNorm(), pooled: true };
+  const b = AGE_NORMS.bands.find((x) => age >= x.min && age <= x.max);
+  if (b) return { norm: b, pooled: false };
+  if (age > 80) return { norm: AGE_NORMS.bands[AGE_NORMS.bands.length - 1], pooled: true, older: true };
+  return { norm: pooledNorm(), pooled: true };
+}
+
+function statusOf(value, mean, sd) {
+  if (value === null || value === undefined || !isFinite(value)) return 'unknown';
+  if (value < mean - 2 * sd) return 'below';
+  if (value > mean + 2 * sd) return 'above';
+  return 'in';
+}
+
+export function interpret(result, { age = null } = {}) {
+  const m = result.metrics || {};
+  const bands = result.bands || {};
+  const meta = result.meta || {};
+  const cal = meta.calibration || {};
+  const { norm, pooled, older } = bandFor(age);
+  const items = [];
+  const add = (o) => items.push(o);
+
+  const cad = statusOf(m.cadence, norm.cadence[0], norm.cadence[1]);
+  if (m.cadence !== null && m.cadence !== undefined) {
+    add({
+      key: 'cadence', label: 'الإيقاع', value: Math.round(m.cadence), unit: 'خطوة/دقيقة', status: cad,
+      range: `من ${Math.round(norm.cadence[0] - 2 * norm.cadence[1])} إلى ${Math.round(norm.cadence[0] + 2 * norm.cadence[1])} خطوة/دقيقة`,
+      band: norm.label, source: 'Mobbs 2025',
+    });
+  }
+  if (m.stepLength !== null && m.stepLength !== undefined) {
+    const st = statusOf(m.stepLength, norm.stepLength[0], norm.stepLength[1]);
+    add({
+      key: 'stepLength', label: 'طول الخطوة', value: +m.stepLength.toFixed(2), unit: 'م', status: st,
+      range: `من ${(norm.stepLength[0] - 2 * norm.stepLength[1]).toFixed(2)} إلى ${(norm.stepLength[0] + 2 * norm.stepLength[1]).toFixed(2)} م`,
+      band: norm.label, source: 'Mobbs 2025',
+    });
+  }
+  if (m.speed !== null && m.speed !== undefined) {
+    const sp = statusOf(m.speed, norm.speed[0], norm.speed[1]);
+    add({
+      key: 'speed', label: 'السرعة', value: +m.speed.toFixed(2), unit: 'م/ث', status: sp,
+      range: `من ${(norm.speed[0] - 2 * norm.speed[1]).toFixed(2)} إلى ${(norm.speed[0] + 2 * norm.speed[1]).toFixed(2)} م/ث`,
+      band: norm.label, source: 'Mobbs 2025',
+    });
+  }
+  if (m.stanceTime !== null && m.stanceTime !== undefined && m.strideTime) {
+    const pct = (m.stanceTime / m.strideTime) * 100;
+    const st = pct < STANCE_REF.lo ? 'below' : (pct > STANCE_REF.hi ? 'above' : 'in');
+    add({
+      key: 'stance', label: 'الارتكاز من الدورة', value: Math.round(pct), unit: '%', status: st,
+      range: `من ${STANCE_REF.lo} إلى ${STANCE_REF.hi}%`, band: 'مرجع عام', source: 'AAPMR 2025 / 60–40',
+    });
+  }
+  if (m.asym !== null && m.asym !== undefined) {
+    const st = m.asym > 0.10 ? 'above' : 'in';
+    add({
+      key: 'asym', label: 'الفرق بين الجانبين', value: Math.round(m.asym * 100), unit: '%', status: st,
+      range: 'أقل من 10%', band: 'حد القياس', source: 'Patterson 2012 (التماثل لا يتغير مع العمر) + خطأ القياس هنا',
+    });
+  }
+  if (m.trunk !== null && m.trunk !== undefined) {
+    const st = m.trunk > 10 ? 'above' : 'in';
+    add({
+      key: 'trunk', label: 'ميل الجذع', value: Math.round(m.trunk), unit: 'درجة', status: st,
+      range: 'حتى 10 درجات', band: 'حد التطبيق', source: 'Chung 2010: الميل في المشي الطبيعي بضع درجات؛ لا يوجد حد فاصل منشور لهاتف',
+    });
+  }
+
+  /* ---- symmetry assessment (never a leg-length claim) ---- */
+  const slL = m.stepLengthL, slR = m.stepLengthR;
+  const slAsym = (slL !== null && slL !== undefined && slR !== null && slR !== undefined && (slL + slR) > 0)
+    ? Math.abs(slL - slR) / ((slL + slR) / 2) : null;
+  const obl = m.obliquityDiff, lean = m.leanDiff;
+  const sig = [];
+  if (m.asym !== null && m.asym !== undefined) sig.push({ key: 'time', label: 'فرق زمن الخطوة', value: Math.round(m.asym * 100), unit: '%', over: m.asym > 0.10, limit: '10 بالمئة' });
+  if (slAsym !== null) sig.push({ key: 'length', label: 'فرق طول الخطوة', value: Math.round(slAsym * 100), unit: '%', over: slAsym > 0.10, limit: '10 بالمئة' });
+  if (obl !== null && obl !== undefined) sig.push({ key: 'obliquity', label: 'فرق ميل الحوض', value: +obl.toFixed(1), unit: 'درجة', over: obl > 4, limit: '4 درجات' });
+  if (lean !== null && lean !== undefined) sig.push({ key: 'lean', label: 'فرق ميل الجذع', value: +lean.toFixed(1), unit: 'درجة', over: lean > 4, limit: '4 درجات' });
+  const overCount = sig.filter((x) => x.over).length;
+  const level = sig.length === 0 ? 'unknown' : (overCount === 0 ? 'within' : (overCount === 1 ? 'slight' : 'marked'));
+
+  const VERDICT = {
+    within: 'لا نرى فرقاً بين الجانبين أكبر من دقة القياس في هذه الجلسة: زمن الخطوة والخطوة نفسها متقاربان. هذا لا ينفي فرقاً صغيراً في طول الساق، لأن الفيديو لا يقيس طول الساق أصلاً.',
+    slight: 'هناك فرق بسيط بين الجانبين، وهو قريب من حد دقة القياس. قد يأتي من طريقة المشي في هذه الجلسة أو من الحذاء أو من التعب، ويستحق إعادة قياس قبل أي استنتاج.',
+    marked: 'الفرق بين الجانبين أكبر من دقة القياس ويتكرر في أكثر من إشارة. هذا نمط غير متماثل يستحق قياساً سريرياً. الفيديو لا يقيس طول الساق ولا يستطيع أن يقول إن إحدى الساقين أقصر.',
+    unknown: 'لا توجد إشارات كافية للحكم على التماثل في هذه الجلسة.',
+  };
+  const EXPLAIN = 'لو كانت إحدى الساقين أقصر فعلاً، يميل الحوض ويقصر زمن الارتكاز على الجانب الأقصر ويعوّض الجسم بميل الجذع. ونفس النمط يظهر مع مشكلة في الورك أو الركبة، أو عادة مشي، أو حذاء مختلف، أو إصابة حديثة، لذلك النتيجة تعني «يستحق قياساً» وليست تشخيصاً.';
+  const ASK = 'إن كان النمط واضحاً، فاطلب تقييماً عظمياً أو علاجاً طبيعياً لقياس طول الساق سريرياً. الحشوة داخل الحذاء تُقرَّر بعد ذلك القياس، وليست خطوة أولى.';
+  const asymmetry = { level, verdict: VERDICT[level], explanation: EXPLAIN, ask: level === 'marked' ? ASK : '', signals: sig, overCount };
+
+  const out = { items, asymmetry, band: norm.label, pooled: !!pooled, older: !!older, ageGiven: !!age, source: AGE_NORMS.source, url: AGE_NORMS.url };
+  const get = (k) => items.find((i) => i.key === k) || {};
+  const motor = [], prevention = [], medical = [], followup = [];
+
+  const cadI = get('cadence'), slI = get('stepLength'), spI = get('speed'), stI = get('stance'), asI = get('asym'), trI = get('trunk');
+
+  if (cadI.status === 'below') motor.push('الإيقاع أبطأ من مدى فئتك: مشي منتظم بخطوات أطول على مسافة قصيرة عدة مرات يومياً، مع زيادة تدريجية في المدة.');
+  if (cadI.status === 'above') motor.push('الإيقاع أسرع من مدى فئتك وغالباً بخطوات قصيرة: ركّز على طول الخطوة أكثر من السرعة.');
+  if (slI.status === 'below') motor.push('طول الخطوة أقصر من المعتاد: تمارين مدى حركة الورك والكاحل، وخطوات متعمدة أطول على خط مستقيم.');
+  if (spI.status === 'below') motor.push('السرعة أقل من مدى فئتك: تمارين قوة للساقين وتوازن، ومشي يومي منتظم بدل المشي المتقطع.');
+  if (stI.status === 'below') motor.push('زمن الارتكاز قصير نسبياً: قد يعني عدم تحميل كامل على القدم؛ اعمل على ثبات الكاحل وقوة الساق.');
+  if (asI.status === 'above') motor.push('الفرق بين الجانبين أكبر من خطأ القياس: تمارين توازن على ساق واحدة، ومتابعة مع أخصائي علاج طبيعي قبل زيادة الحمل.');
+  if (!motor.length) motor.push('لا شيء في هذه الأرقام يحدد نقطة ضعف واضحة: حافظ على نشاط المشي الحالي، وأعد القياس بعد أسابيع للمقارنة.');
+
+  if (spI.status === 'below') prevention.push('السرعة المنخفضة ترتبط في الدراسات بزيادة خطر السقوط: انتبه للأرضيات المبللة والسجاد، وأضف إضاءة ليلية على مسار المشي.');
+  if (asI.status === 'above' || trI.status === 'above') prevention.push('اختلال التوازن أو ميل الجذع يستحق انتباهاً عملياً: حذاء مسطح مانع للانزلاق، وتجنّب المشي على أسطح غير مستوية.');
+  if (stI.status !== 'in' || spI.status !== 'in') prevention.push('استخدم عصا أو مسنداً عند المشي لمسافات طويلة إن كنت تشعر بعدم الثبات، وامشِ مع شخص آخر في البداية.');
+  prevention.push('الحذاء المغلق المسطح أفضل من الشباشب في القياس والمشي، ونفس الحذاء في كل قياس يجعل المقارنة صحيحة.');
+  if (!prevention.length) prevention.push('لا يوجد ما يرفع القلق الوقائي في هذه الجلسة.');
+
+  const redFlags = [
+    'ضعف مفاجئ أو تنميل في ساق أو جانب واحد، أو تعثّر متكرر بلا سبب واضح.',
+    'ألم في الورك أو الركبة أو القدم عند المشي، أو تورّم جديد.',
+    'تغيّر في الكلام أو الرؤية أو توازن الجسم مع تغيّر المشي.',
+    'سقوط في الفترة الأخيرة، أو دوخة عند الوقوف.',
+  ];
+  if (spI.status === 'below' || asI.status === 'above') medical.push('الأرقام تستحق تقييم طبيب أو أخصائي علاج طبيعي، وليس تشخيصاً: الفحص السريري هو ما يحدد السبب.');
+  if (asI.status === 'above') medical.push('الفرق الكبير بين الجانبين تحديداً يستحق تقييماً عصبياً أو عظمياً، خصوصاً إن كان جديداً.');
+  if (trI.status === 'above') medical.push('ميل الجذع الزائد يستحق تقييم حركة ومدى في الورك والجذع عند مختص.');
+  if (asymmetry.level === 'slight') followup.push('الفرق البسيط بين الجانبين يحتاج إعادة قياس واحدة بنفس الإعداد قبل أي استنتاج؛ إن تكرر فأخبر مختصاً.');
+  if (asymmetry.level === 'marked') {
+    motor.push('مع النمط غير المتماثل: تمارين توازن على كل ساق منفردة، وابدأ بالجانب الأضعف، دون تحميل يسبب ألماً.');
+    prevention.push('مع النمط غير المتماثل: التزم بنفس الحذاء في كل قياس، وتجنّب المشي الطويل على أسطح مائلة.');
+    medical.push('النمط غير المتماثل يستحق تقييماً عظمياً أو علاجاً طبيعياً لقياس طول الساق سريرياً قبل أي قرار عن حشوة أو كعب.');
+  }
+  if (!medical.length) medical.push('لا شيء في هذه الجلسة يستدعي عرضاً طبياً عاجلاً، وهذا لا يعني استبعاد أي حالة.');
+  medical.push('لا تنتظر إن ظهر أي من هذه: ' + redFlags.join(' '));
+
+  const errNote = [];
+  if (bands.cadence) errNote.push(`الإيقاع ± ${Math.round(bands.cadence)}`);
+  if (bands.speed) errNote.push(`السرعة ± ${bands.speed.toFixed(2)} م/ث`);
+  if (bands.stepLength) errNote.push(`طول الخطوة ± ${bands.stepLength.toFixed(2)} م`);
+  followup.push(`أعد نفس القياس بنفس الإعداد بعد أسبوعين إلى أربعة: ${errNote.join('، ')} هو هامش الخطأ، فأي تغيير أصغر منه لا يُعتد به.`);
+  followup.push('التغيير الذي يستحق الانتباه: تعديل الإيقاع بأكثر من 5 خطوات/دقيقة، أو طول الخطوة بأكثر من 0.10 م، أو السرعة بأكثر من 0.15 م/ث، أو الفرق بين الجانبين بأكثر من 8 نقاط مئوية.');
+  followup.push('سجّل الجلسات في السجل على هذا الجهاز إن أردت مقارنة مباشرة؛ المقارنة الأفضل هي مع نفسك بنفس الحذاء ونفس المكان.');
+
+  out.perspectives = { motor, prevention, medical, followup };
+  out.redFlags = redFlags;
+  return out;
+}
+
 export function __computeMetricsForTest(frames, ctx) {
   return computeMetrics(frames, ctx);
 }
@@ -987,6 +1189,52 @@ function computeMetrics(frames, ctx) {
     }
   }
 
+  /* per-side step length: body advance between footfalls ending on each side */
+  let stepLenL = null, stepLenR = null;
+  if (mPerPx && seq.length > 3) {
+    const adv = [];
+    for (let i = 1; i < seq.length; i++) {
+      const a = frames[seq[i - 1].i], b = frames[seq[i].i];
+      if (!a || !b) continue;
+      const dx = Math.abs(((b.p.lHip.x + b.p.rHip.x) / 2) - ((a.p.lHip.x + a.p.rHip.x) / 2));
+      if (isFinite(dx)) adv.push({ side: seq[i].side, m: dx * mPerPx });
+    }
+    const l = adv.filter((x) => x.side === 'l').map((x) => x.m);
+    const r = adv.filter((x) => x.side === 'r').map((x) => x.m);
+    if (l.length >= 2) stepLenL = median(l);
+    if (r.length >= 2) stepLenR = median(r);
+    if (stepLenL !== null && (stepLenL < 0.15 || stepLenL > 1.6)) stepLenL = null;
+    if (stepLenR !== null && (stepLenR < 0.15 || stepLenR > 1.6)) stepLenR = null;
+  }
+
+  /* front view: pelvic obliquity and lateral trunk lean, split by stance side */
+  let obliquity = null, obliquityDiff = null, leanDiff = null;
+  if (view === 'front') {
+    const obl = { l: [], r: [] };
+    const lean = { l: [], r: [] };
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      const lh = f.p.lHip, rh = f.p.rHip, ls = f.p.lShoulder, rs = f.p.rShoulder;
+      if (!lh || !rh || lh.v < 0.4 || rh.v < 0.4) continue;
+      const o = Math.abs(Math.atan2(lh.y - rh.y, lh.x - rh.x) * 180 / Math.PI);
+      let ln = null;
+      if (ls && rs && ls.v > 0.4 && rs.v > 0.4) {
+        const sx = (ls.x + rs.x) / 2, sy = (ls.y + rs.y) / 2;
+        const hx = (lh.x + rh.x) / 2, hy = (lh.y + rh.y) / 2;
+        const torso = Math.hypot(sx - hx, sy - hy);
+        if (torso > 1) ln = Math.atan2(sx - hx, Math.abs(sy - hy)) * 180 / Math.PI;
+      }
+      const side = on.l[i] && !on.r[i] ? 'l' : (on.r[i] && !on.l[i] ? 'r' : null);
+      if (!side) continue;
+      obl[side].push(o);
+      if (ln !== null) lean[side].push(ln);
+    }
+    const allO = [...obl.l, ...obl.r];
+    if (allO.length > 8) obliquity = mean(allO);
+    if (obl.l.length > 3 && obl.r.length > 3) obliquityDiff = Math.abs(mean(obl.l) - mean(obl.r));
+    if (lean.l.length > 3 && lean.r.length > 3) leanDiff = Math.abs(mean(lean.l) - mean(lean.r));
+  }
+
   const stepL = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'l'));
   const stepR = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'r'));
   const asym = (isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
@@ -1051,6 +1299,11 @@ function computeMetrics(frames, ctx) {
       stepTimeR: ok && isFinite(stepR) ? stepR : null,
       stepWidth: ok ? stepWidth : null,
       sway: ok ? swayRatio : null,
+      stepLengthL: ok ? stepLenL : null,
+      stepLengthR: ok ? stepLenR : null,
+      obliquity: ok ? obliquity : null,
+      obliquityDiff: ok ? obliquityDiff : null,
+      leanDiff: ok ? leanDiff : null,
     },
     replay: {
       W, H,
@@ -1076,7 +1329,7 @@ function computeMetrics(frames, ctx) {
 
 /* ---- app.js ---- */
 /* app.js — UI flow for مِشية (gait analysis PWA) */
-import { analyze, loadModel, detectPose } from './gait.js';
+import { analyze, loadModel, detectPose, interpret } from './gait.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['home', 'setup', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'about'];
@@ -1086,6 +1339,7 @@ let current = 'home';
 const state = {
   view: 'side',
   heightCm: null,
+  age: null,
   stream: null,
   recorder: null,
   chunks: [],
@@ -1155,6 +1409,8 @@ $('toCaptureBtn').addEventListener('click', () => {
   const d = parseFloat($('markerInput').value);
   state.cal.metres = (isFinite(d) && d >= 0.5 && d <= 10) ? d : 2;
   state.cal.heightCm = state.heightCm;
+  const a = parseInt($('ageInput').value, 10);
+  state.age = (a >= 10 && a <= 100) ? a : null;
   state.cal.pxDist = null;
   state.cal.points = [];
   show('capture');
@@ -1668,6 +1924,44 @@ function renderResults(r) {
       </div>`);
     }
 
+    const interp = interpret(r, { age: state.age });
+    r.__interp = interp;
+    const statusChip = (st) => st === 'in' ? '<span class="chip ok">داخل المدى</span>'
+      : st === 'above' ? '<span class="chip warn">أعلى من المدى</span>'
+      : st === 'below' ? '<span class="chip warn">أقل من المدى</span>' : '';
+    parts.push(`<div class="card">
+      <h3>قراءة الأرقام</h3>
+      <p class="hint" style="margin:0 0 10px">المدى المرجعي للفئة العمرية: ${interp.band}${interp.pooled ? ' (مجمّع من فئات الدراسة)' : ''}${interp.ageGiven ? '' : ' — لم تُدخل عمراً، لذلك استُخدم مدى البالغين المجمّع'}. المصدر: Mobbs وآخرون، Sensors 2025.</p>
+      <div class="interp">
+        ${interp.items.map((i) => `<div class="interp-row">
+          <div class="k">${i.label}</div>
+          <div class="v">${i.value} ${i.unit}</div>
+          <div class="r">${i.range}</div>
+          <div class="s">${statusChip(i.status)}</div>
+        </div>`).join('')}
+      </div>
+      <p class="hint" style="margin:8px 0 0">حدود الارتكاز والميل والتماثل مذكورة مع كل بند في التقرير؛ بعضها من دراسة، وبعضها هامش اختاره التطبيق ومكتوب كذلك.</p>
+    </div>`);
+
+    parts.push(`<div class="card">
+      <h3>التماثل بين الجانبين</h3>
+      <p style="margin:0 0 8px">${interp.asymmetry.verdict}</p>
+      <div class="interp">
+        ${interp.asymmetry.signals.map((x) => `<div class="interp-row">
+          <div class="k">${x.label}</div>
+          <div class="v">${x.value} ${x.unit}</div>
+          <div class="r">الحد ${x.limit}</div>
+          <div class="s">${x.over ? '<span class="chip warn">فوق الحد</span>' : '<span class="chip ok">داخل الحد</span>'}</div>
+        </div>`).join('')}
+      </div>
+      <p class="hint" style="margin:8px 0 0">${interp.asymmetry.explanation}</p>
+      ${interp.asymmetry.ask ? `<p style="margin:8px 0 0"><b>${interp.asymmetry.ask}</b></p>` : ''}
+    </div>`);
+
+    const PERS = [['حركي / تأهيلي', interp.perspectives.motor], ['وقائي', interp.perspectives.prevention], ['طبي', interp.perspectives.medical], ['متابعة', interp.perspectives.followup]];
+    parts.push(PERS.map(([title, list]) => `<div class="card soft"><h3>${title}</h3><ul class="plain">${list.map((x) => `<li>${x}</li>`).join('')}</ul></div>`).join(''));
+    parts.push(`<p class="fine">هذه قراءة آلية لقواعد ثابتة داخل التطبيق، وليست تشخيصاً ولا خطة علاج. الأرقام تقديرية من فيديو هاتف واحد.</p>`);
+
     const ind = indicators(m, r.view);
     if (ind.length) {
       parts.push(`<div class="flag">
@@ -1792,13 +2086,18 @@ function makeReportCanvas(r) {
     `معدل التحليل: ${r.meta.fps} إطار/ث`,
     `المعايرة: ${calLabel} (${confLabel})`,
   ];
+  const interp = r.__interp;
+  const extra = [];
+  if (interp && interp.asymmetry && interp.asymmetry.level !== 'within' && interp.asymmetry.level !== 'unknown') {
+    extra.push(['التماثل بين الجانبين', interp.asymmetry.level === 'marked' ? 'نمط غير متماثل واضح' : 'فرق بسيط قريب من حد القياس']);
+  }
   const caveats = [
     'أرقام تقديرية من فيديو هاتف واحد، وهامش الخطأ مذكور مع كل رقم.',
     'لا يصدر التطبيق حكماً بأن المشي طبيعي أو غير طبيعي، ولا يستبعد أي حالة.',
     'لا يقيس حركة المفاصل ولا ارتفاع أصابع القدم ولا تأرجح الذراعين.',
     'المقارنة المفيدة هي مع قياس سابق لنفس الشخص بنفس إعداد التصوير.',
   ];
-  const H = 300 + 130 + rows.length * 86 + 90 + cond.length * 52 + 80 + caveats.length * 52 + 190;
+  const H = 300 + 130 + (rows.length + extra.length) * 86 + 90 + cond.length * 52 + 80 + caveats.length * 52 + 190;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -1823,7 +2122,7 @@ function makeReportCanvas(r) {
   g.fillText('أداة معلوماتية تقديرية، لا تُغني عن تقييم مختص', R - 28, 300);
 
   let y = 396;
-  for (const [k, v] of rows) {
+  for (const [k, v] of [...rows, ...extra]) {
     g.fillStyle = '#ffffff';
     g.beginPath(); g.roundRect(pad, y - 48, W - 2 * pad, 74, 16); g.fill();
     g.fillStyle = '#3a3a38'; g.font = `400 31px ${FONT_STACK}`;
@@ -2228,7 +2527,7 @@ const params = new URLSearchParams(location.search);
 if (params.get('demo') === '1') {
   document.documentElement.dataset.demo = '1';
 }
-window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas };
+window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret };
 
 </script>
 </body>
