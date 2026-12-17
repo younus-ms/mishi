@@ -428,18 +428,15 @@ input[type=range]{width:100%;accent-color:#2f6b52}
 
   <!-- 5d. optional standing / forward-bend posture check -->
   <section class="screen" id="screen-posture" hidden>
-    <h2>فحص الوقوف والانحناء</h2>
-    <p class="lead">فحص اختياري منفصل عن تحليل المشي: يقيس التماثل بين الجانبين في الوقوف والانحناء. لا يشخّص انحناء العمود الفقري ولا يقيسه بالدرجات.</p>
+    <h2>فحوص الوقوف</h2>
+    <p class="lead">فحوص اختيارية منفصلة عن تحليل المشي. لا تشخّص انحناء العمود الفقري ولا تسطح القدم، ولا تقيس زوايا بالدرجات.</p>
+    <div class="segmented" id="postureTabs">
+      <button class="seg active" data-pmode="back">الظهر والانحناء</button>
+      <button class="seg" data-pmode="foot">القدم واقفاً</button>
+    </div>
     <div class="card">
       <h3>كيف تصوّر</h3>
-      <ul class="plain">
-        <li>قف وظهرك إلى الكاميرا، والقدمان معاً، والذراعان مرتاحتان على الجانبين.</li>
-        <li>ارفع الشعر عن الظهر، وأزل أي شيء فضفاض فوق العمود الفقري.</li>
-        <li>ضع الهاتف على حامل في ارتفاع الوسط على بعد 2–3 أمتار، بحيث يدخل الظهر كامل من الكتفين إلى الحوض.</li>
-        <li>انحنِ ببطء إلى الأمام حتى يقترب ظهرك من الأفقي، وابقَ ساكناً ثانيتين.</li>
-        <li>إضاءة من الجانب تجعل حدود الظهر أوضح؛ تجنّب الشمس المباشرة.</li>
-        <li>الفيديو يبقى على هذا الجهاز ولا يُحفظ.</li>
-      </ul>
+      <ul class="plain" id="postureGuide"></ul>
     </div>
     <div class="viewer">
       <video id="posturePreview" playsinline muted></video>
@@ -1058,7 +1055,33 @@ export function interpret(result, { age = null } = {}) {
     caveat: 'الفيديو لا يفرّق بين تقوّس العظم نفسه وبين ما يبدو تقوّساً بسبب وضع الورك أو التواء الساق، ولا يعطي زاوية بالدرجات. القياس السريري أو الأشعة هو الذي يفرّق.',
   };
 
-  const asymmetry = { level, verdict: VERDICT[level], explanation: EXPLAIN, ask: level === 'marked' ? ASK : '', signals: sig, overCount, knee };
+  /* ---- foot rotation wording ---- */
+  const footLines = [];
+  let footLevel = 'unknown';
+  if (m.footRot) {
+    for (const side of ['l', 'r']) {
+      const f = m.footRot[side];
+      if (!f) continue;
+      if (f.level === 'within') footLines.push({ side, level: 'within', text: `اتجاه القدم ${sideName[side]} داخل حدود دقة القياس: لا نرى التفافاً واضحاً للداخل أو للخارج في هذه الجلسة.` });
+      else if (f.level === 'mild') footLines.push({ side, level: 'mild', text: `القدم ${sideName[side]} تشير قليلاً ${dirName[f.direction]}، وهو التفاف بسيط قريب من دقة القياس. الفيديو لا يقيس زاوية الالتفاف؛ الفحص السريري هو الذي يحددها.` });
+      else footLines.push({ side, level: 'marked', text: `القدم ${sideName[side]} تشير بوضوح ${dirName[f.direction]} في معظم لقطات الوقوف عليها. هذا يستحق تقييماً عظمياً أو علاجاً طبيعياً؛ الفيديو لا يفرّق بين اعوجاج العظم وبين التفاف قادم من الورك أو الركبة أو عادة مشي.` });
+    }
+    footLevel = footLines.some((x) => x.level === 'marked') ? 'marked'
+      : (footLines.some((x) => x.level === 'mild') ? 'mild' : (footLines.length ? 'within' : 'unknown'));
+  }
+  const FOOT_REASON = {
+    'not-front': 'اتجاه القدم غير متاح: يحتاج تصويراً أمامياً.',
+    'feet-hidden': 'اتجاه القدم غير متاح: القدمان غير واضحتين في معظم الإطارات.',
+    'short-clip': 'اتجاه القدم غير متاح: لقطات الوقوف على كل قدم قليلة في هذا الفيديو.',
+  };
+  const foot = {
+    level: footLevel,
+    lines: footLines,
+    reason: (!m.footRot && m.footRotReason) ? (FOOT_REASON[m.footRotReason] || '') : '',
+    caveat: 'الفيديو لا يفرّق بين اعوجاج العظم وبين التفاف يبدو من الورك أو الركبة أو من عادة مشي، ولا يعطي زاوية بالدرجات.',
+  };
+
+  const asymmetry = { level, verdict: VERDICT[level], explanation: EXPLAIN, ask: level === 'marked' ? ASK : '', signals: sig, overCount, knee, foot };
 
   const out = { items, asymmetry, band: norm.label, pooled: !!pooled, older: !!older, ageGiven: !!age, source: AGE_NORMS.source, url: AGE_NORMS.url };
   const get = (k) => items.find((i) => i.key === k) || {};
@@ -1089,6 +1112,12 @@ export function interpret(result, { age = null } = {}) {
   if (spI.status === 'below' || asI.status === 'above') medical.push('الأرقام تستحق تقييم طبيب أو أخصائي علاج طبيعي، وليس تشخيصاً: الفحص السريري هو ما يحدد السبب.');
   if (asI.status === 'above') medical.push('الفرق الكبير بين الجانبين تحديداً يستحق تقييماً عصبياً أو عظمياً، خصوصاً إن كان جديداً.');
   if (trI.status === 'above') medical.push('ميل الجذع الزائد يستحق تقييم حركة ومدى في الورك والجذع عند مختص.');
+  if (footLevel === 'marked') {
+    medical.push('اتجاه القدم الواضح على أحد الجانبين يستحق تقييماً عظمياً أو علاجاً طبيعياً قبل أي قرار عن حشوة أو دعامة.');
+  }
+  if (footLevel === 'mild') {
+    followup.push('التفاف القدم البسيط يحتاج إعادة تصوير أمامي واحد بنفس الإعداد قبل أي استنتاج.');
+  }
   if (kneeLevel === 'marked') {
     medical.push('وضع الركبة الواضح على أحد الجانبين يستحق تقييماً عظمياً لقياس الزاوية سريرياً قبل أي قرار عن حشوة أو دعامة.');
   }
@@ -1186,6 +1215,78 @@ export async function analyzePosture({ video, onProgress = () => {}, onStage = (
   const over = Object.values(measures).filter((m) => m.level !== 'within').length;
   const verdict = over === 0 ? 'symmetric' : (over === 1 ? 'slight' : 'marked');
   return { ok: true, reason: null, measures, verdict, counts: { standing: standing.length, bending: bending.length, frames: frames.length } };
+}
+
+
+/* ---- standing foot check (separate optional mode) -------------------------
+ * Feet filmed from behind while standing still: heel tilt per side. The arch is
+ * deliberately not reported: the landmark set this app uses has no midfoot
+ * points, so an arch height would be invented rather than measured.
+ */
+export async function analyzeFoot({ video, onProgress = () => {}, onStage = () => {} }) {
+  const model = await loadModel('lite', onStage);
+  const W = video.videoWidth, H = video.videoHeight;
+  if (!W || !H || !isFinite(video.duration) || video.duration < 2) throw new Error('video-unreadable');
+  const frames = [];
+  let t = 0;
+  const step = 1 / 10;
+  while (t < Math.min(video.duration, 20) - step * 0.5) {
+    await seekTo(video, t);
+    const res = model.detectForVideo(video, tickClock(step * 1000));
+    const lm = res && res.landmarks && res.landmarks[0];
+    if (lm) frames.push({ t: video.currentTime, lm: lm.map((q) => [q.x * W, q.y * H, q.visibility ?? 1]) });
+    onProgress(0.05 + 0.9 * Math.min(1, t / video.duration));
+    t += step;
+  }
+  if (frames.length < 8) return { ok: false, reason: 'no-pose' };
+
+  const per = { l: [], r: [] };
+  let visible = 0;
+  for (const f of frames) {
+    const lh = f.lm[23], rh = f.lm[24];
+    if (!lh || !rh) continue;
+    const midX = (lh[0] + rh[0]) / 2;
+    for (const side of ['l', 'r']) {
+      const ank = f.lm[side === 'l' ? 27 : 28];
+      const heel = f.lm[side === 'l' ? 29 : 30];
+      if (!ank || !heel || ank[2] < 0.45 || heel[2] < 0.45) continue;
+      const dx = heel[0] - ank[0], dy = heel[1] - ank[1];
+      const len = Math.hypot(dx, dy);
+      if (!(len > 5)) continue;
+      const outwardSign = Math.sign(ank[0] - midX) || 1;
+      per[side].push((dx / len) * outwardSign);
+      visible++;
+    }
+  }
+  if (visible < 10) return { ok: false, reason: 'feet-hidden' };
+
+  /* the foot check only makes sense standing still: reject a moving clip */
+  const ankY = frames.map((f) => {
+    const a = f.lm[27], b = f.lm[28];
+    if (!a || !b || a[2] < 0.4 || b[2] < 0.4) return NaN;
+    return (a[1] + b[1]) / 2;
+  }).filter(isFinite);
+  if (ankY.length > 5) {
+    const m = mean(ankY);
+    const sd = Math.sqrt(mean(ankY.map((v) => (v - m) ** 2)));
+    if (sd > H * 0.03) return { ok: false, reason: 'moving' };
+  }
+
+  const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+  const assess = (arr) => {
+    if (arr.length < 6) return null;
+    const m = med(arr);
+    const mag = Math.abs(m);
+    const outFrac = arr.filter((v) => v > 0).length / arr.length;
+    const direction = outFrac >= 0.7 ? 'outward' : (outFrac <= 0.3 ? 'inward' : 'mixed');
+    const level = mag < 0.12 ? 'within' : (mag < 0.25 ? 'mild' : 'marked');
+    return { direction, level, magnitude: +mag.toFixed(3), frames: arr.length };
+  };
+  const heel = { l: assess(per.l), r: assess(per.r) };
+  if (!heel.l && !heel.r) return { ok: false, reason: 'feet-hidden' };
+  const over = ['l', 'r'].filter((k) => heel[k] && heel[k].level !== 'within').length;
+  const verdict = over === 0 ? 'symmetric' : (over === 1 ? 'slight' : 'marked');
+  return { ok: true, heel, verdict, arch: { available: false, reason: 'arch-not-measurable' } };
 }
 
 export function __computeMetricsForTest(frames, ctx) {
@@ -1401,6 +1502,49 @@ function computeMetrics(frames, ctx) {
     if (lean.l.length > 3 && lean.r.length > 3) leanDiff = Math.abs(mean(lean.l) - mean(lean.r));
   }
 
+  /* ---- foot progression angle (front view only) ----
+   * The foot's long axis (heel -> toe) projected on the image, expressed as the
+   * lateral share of its length, so it survives camera distance. This is a
+   * direction and a class, never an angle in degrees: a front view foreshortens
+   * the foot and cannot recover the true rotation. */
+  let footRot = null;
+  let footRotReason = null;
+  if (view !== 'front') {
+    footRotReason = 'not-front';
+  } else {
+    const per = { l: [], r: [] };
+    let usable = 0;
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      const lh = f.p.lHip, rh = f.p.rHip;
+      if (!lh || !rh) continue;
+      const midX = (lh.x + rh.x) / 2;
+      for (const side of ['l', 'r']) {
+        const heel = side === 'l' ? f.p.lHeel : f.p.rHeel;
+        const toe = side === 'l' ? f.p.lToe : f.p.rToe;
+        if (!heel || !toe || heel.v < 0.45 || toe.v < 0.45) continue;
+        const dx = toe.x - heel.x, dy = toe.y - heel.y;
+        const len = Math.hypot(dx, dy);
+        if (!(len > 6)) continue;
+        const outwardSign = Math.sign(heel.x - midX) || 1;
+        per[side].push((dx / len) * outwardSign);
+        usable++;
+      }
+    }
+    const assess = (arr) => {
+      if (arr.length < 8) return null;
+      const med = median(arr);
+      const mag = Math.abs(med);
+      const outFrac = arr.filter((v) => v > 0).length / arr.length;
+      const direction = outFrac >= 0.7 ? 'outward' : (outFrac <= 0.3 ? 'inward' : 'mixed');
+      const level = mag < 0.15 ? 'within' : (mag < 0.30 ? 'mild' : 'marked');
+      return { direction, level, magnitude: +mag.toFixed(3), frames: arr.length };
+    };
+    const l = assess(per.l), r = assess(per.r);
+    if (l || r) footRot = { l, r };
+    else footRotReason = usable < 10 ? 'feet-hidden' : 'short-clip';
+  }
+
   /* ---- frontal-plane knee alignment (front view only) ----
    * Horizontal offset of the knee from the hip-ankle line, as a fraction of
    * that leg's length, so it can be compared across people and camera
@@ -1516,6 +1660,8 @@ function computeMetrics(frames, ctx) {
       sway: ok ? swayRatio : null,
       stepLengthL: ok ? stepLenL : null,
       stepLengthR: ok ? stepLenR : null,
+      footRot: ok ? footRot : null,
+      footRotReason: ok ? footRotReason : null,
       knee: ok ? knee : null,
       kneeReason: ok ? kneeReason : null,
       obliquity: ok ? obliquity : null,
@@ -1546,7 +1692,7 @@ function computeMetrics(frames, ctx) {
 
 /* ---- app.js ---- */
 /* app.js — UI flow for مِشية (gait analysis PWA) */
-import { analyze, loadModel, detectPose, interpret, analyzePosture } from './gait.js';
+import { analyze, loadModel, detectPose, interpret, analyzePosture, analyzeFoot } from './gait.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['home', 'setup', 'guide', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'posture', 'about'];
@@ -2322,6 +2468,8 @@ function renderResults(r) {
       <p class="hint" style="margin:8px 0 0">${interp.asymmetry.explanation}</p>
       ${interp.asymmetry.knee.lines.length ? `<div style="margin-top:10px"><b>وضع الركبة (من الأمام)</b>${interp.asymmetry.knee.lines.map((x) => `<p style="margin:6px 0 0">${x.text}</p>`).join('')}<p class="hint" style="margin:6px 0 0">${interp.asymmetry.knee.caveat}</p></div>` : ''}
       ${interp.asymmetry.knee.reason ? `<p class="hint" style="margin:8px 0 0">${interp.asymmetry.knee.reason}</p>` : ''}
+      ${interp.asymmetry.foot.lines.length ? `<div style="margin-top:10px"><b>اتجاه القدم (من الأمام)</b>${interp.asymmetry.foot.lines.map((x) => `<p style="margin:6px 0 0">${x.text}</p>`).join('')}<p class="hint" style="margin:6px 0 0">${interp.asymmetry.foot.caveat}</p></div>` : ''}
+      ${interp.asymmetry.foot.reason ? `<p class="hint" style="margin:8px 0 0">${interp.asymmetry.foot.reason}</p>` : ''}
       ${interp.asymmetry.ask ? `<p style="margin:8px 0 0"><b>${interp.asymmetry.ask}</b></p>` : ''}
     </div>`);
 
@@ -2476,6 +2624,9 @@ function makeReportCanvas(r) {
   if (interp && interp.asymmetry && interp.asymmetry.knee && interp.asymmetry.knee.level && interp.asymmetry.knee.level !== 'within' && interp.asymmetry.knee.level !== 'unknown') {
     extra.push(['وضع الركبة (من الأمام)', interp.asymmetry.knee.level === 'marked' ? 'انحراف واضح يستحق قياساً' : 'ميل بسيط قريب من حد القياس']);
   }
+  if (interp && interp.asymmetry && interp.asymmetry.foot && interp.asymmetry.foot.level && interp.asymmetry.foot.level !== 'within' && interp.asymmetry.foot.level !== 'unknown') {
+    extra.push(['اتجاه القدم (من الأمام)', interp.asymmetry.foot.level === 'marked' ? 'التفاف واضح يستحق قياساً' : 'التفاف بسيط قريب من حد القياس']);
+  }
   if (interp && interp.asymmetry && interp.asymmetry.level !== 'within' && interp.asymmetry.level !== 'unknown') {
     extra.push(['التماثل بين الجانبين', interp.asymmetry.level === 'marked' ? 'نمط غير متماثل واضح' : 'فرق بسيط قريب من حد القياس']);
   }
@@ -2610,7 +2761,36 @@ const POSTURE_REASON = {
   'too-small': 'الشخص صغير جداً في الإطار؛ اقترب بالكاميرا.',
 };
 
-const postureState = { stream: null, rec: null, chunks: [] };
+const postureState = { stream: null, rec: null, chunks: [], mode: 'back' };
+
+const POSTURE_GUIDE = {
+  back: [
+    'قف وظهرك إلى الكاميرا، والقدمان معاً، والذراعان مرتاحتان على الجانبين.',
+    'ارفع الشعر عن الظهر، وأزل أي شيء فضفاض فوق العمود الفقري.',
+    'ضع الهاتف على حامل في ارتفاع الوسط على بعد 2–3 أمتار، بحيث يدخل الظهر كامل من الكتفين إلى الحوض.',
+    'انحنِ ببطء إلى الأمام حتى يقترب ظهرك من الأفقي، وابقَ ساكناً ثانيتين.',
+    'إضاءة من الجانب تجعل حدود الظهر أوضح؛ تجنّب الشمس المباشرة.',
+    'الفيديو يبقى على هذا الجهاز ولا يُحفظ.',
+  ],
+  foot: [
+    'قف حافياً أو بجورب رقيق، والقدمان معاً على سطح مستوٍ، والوزن موزّع بالتساوي.',
+    'صوّر من الخلف: الهاتف على حامل في ارتفاع الكاحل، على بعد متر إلى مترين، والكعبان والكاحلان داخل الإطار.',
+    'ثم صوّر من الجانب إن أردت رؤية القوس — التطبيق لا يقيس القوس، والصورة تفيد المختص.',
+    'قف ساكناً 5 ثوانٍ بلا تحريك الوزن؛ الحركة تُفسد قراءة ميل الكعب.',
+    'إضاءة كافية على الأرض، وتجنّب الظل الذي يغطي الكعبين.',
+    'الفيديو يبقى على هذا الجهاز ولا يُحفظ.',
+  ],
+};
+
+function renderPostureGuide() {
+  $('postureGuide').innerHTML = POSTURE_GUIDE[postureState.mode].map((l) => `<li>${l}</li>`).join('');
+  document.querySelectorAll('#postureTabs .seg').forEach((b) => b.classList.toggle('active', b.dataset.pmode === postureState.mode));
+  $('postureBody').innerHTML = '';
+}
+document.querySelectorAll('#postureTabs .seg').forEach((b) => b.addEventListener('click', () => {
+  postureState.mode = b.dataset.pmode;
+  renderPostureGuide();
+}));
 
 async function postureCamera() {
   if (postureState.stream) return;
@@ -2627,7 +2807,7 @@ async function postureCamera() {
   }
 }
 
-$('postureBtn').addEventListener('click', () => { show('posture'); });
+$('postureBtn').addEventListener('click', () => { show('posture'); renderPostureGuide(); });
 $('postureRecBtn').addEventListener('click', async () => {
   if (!postureState.stream) { postureCamera(); return; }
   if (postureState.rec && postureState.rec.state === 'recording') { postureState.rec.stop(); return; }
@@ -2659,8 +2839,13 @@ async function runPosture(blob) {
   video.playsInline = true; video.muted = true; video.preload = 'auto'; video.src = url;
   try {
     await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error('bad')); setTimeout(() => rej(new Error('timeout')), 15000); });
-    const r = await analyzePosture({ video });
-    renderPosture(r);
+    if (postureState.mode === 'foot') {
+      const r = await analyzeFoot({ video });
+      renderFoot(r);
+    } else {
+      const r = await analyzePosture({ video });
+      renderPosture(r);
+    }
   } catch (e) {
     $('postureBody').innerHTML = `<div class="verdict bad"><h3>تعذّر تحليل هذا الفيديو</h3><p>جرّب فيديو أقصر، أو تأكد أن الظهر كامل داخل الإطار.</p></div>`;
   } finally {
@@ -2697,6 +2882,41 @@ function renderPosture(r) {
         <li>لا يصلح كبديل عن فحص سريري أو أشعة.</li>
       </ul>
       <p class="hint" style="margin:8px 0 0">إن ظهرت نتيجة "نمط يستحق فحصاً" فاعرضها على مختص عظام. ولو كانت النتيجة متوازنة فلا تعتبرها شهادة سلامة.</p>
+    </div>
+    <p class="fine">هذا فحص منفصل عن تحليل المشي، ولا يُضاف إلى تقرير المشي.</p>`;
+}
+
+const FOOT_TEXT = {
+  symmetric: 'كعبا القدمين متوازنان في حدود دقة القياس: لا نرى ميلاً واضحاً للداخل أو للخارج.',
+  slight: 'هناك ميل بسيط في كعب إحدى القدمين، وهو قريب من دقة القياس ويستحق إعادة الفحص.',
+  marked: 'كعب إحدى القدمين يميل بوضوح عن الوضع الرأسي. هذا يستحق فحصاً سريرياً؛ الفيديو لا يشخّص تسطح القدم ولا يقيس زاوية.',
+};
+const FOOT_REASON = {
+  'no-pose': 'لم نتبيّن القدمين في الفيديو. صوّر من الخلف بحيث يظهر الكعبان والكاحلان.',
+  'feet-hidden': 'القدمان غير واضحتين في معظم الإطارات: ملابس أو ظل أو الإطار قصير.',
+  moving: 'القدمان كانتا تتحركان. قف ساكناً 5 ثوانٍ بلا تحريك الوزن ثم صوّر.',
+};
+function renderFoot(r) {
+  if (!r.ok) {
+    $('postureBody').innerHTML = `<div class="verdict bad"><h3>لم نُصدر نتيجة</h3><p>${FOOT_REASON[r.reason] || 'الفيديو لا يسمح بقياس موثوق.'}</p><p>هذا رفض مقصود: نتيجة بلا أساس أسوأ من لا نتيجة.</p></div>`;
+    return;
+  }
+  const sideName = { l: 'اليسرى', r: 'اليمنى' };
+  const dirName = { inward: 'إلى الداخل', outward: 'إلى الخارج', mixed: 'بلا اتجاه ثابت' };
+  const rows = ['l', 'r'].filter((k) => r.heel[k]).map((k) => {
+    const h = r.heel[k];
+    return `<div class="interp-row"><div class="k">ميل الكعب — القدم ${sideName[k]}</div><div class="v">${(h.magnitude * 100).toFixed(1)}%</div>
+      <div class="r">${dirName[h.direction]} · ${h.level === 'within' ? 'داخل الحد' : (h.level === 'mild' ? 'بسيط' : 'واضح')}</div>
+      <div class="s">${h.level === 'within' ? '<span class="chip ok">داخل الحد</span>' : '<span class="chip warn">فوق الحد</span>'}</div></div>`;
+  }).join('');
+  $('postureBody').innerHTML = `
+    <div class="verdict ${r.verdict === 'marked' ? 'bad' : 'ok'}"><h3>نتيجة فحص القدم واقفاً</h3><p>${FOOT_TEXT[r.verdict]}</p></div>
+    <div class="card"><h3>القياسات</h3><div class="interp">${rows}</div>
+      <p class="hint" style="margin:8px 0 0">ميل الكعب = انحراف الكعب عن الوضع الرأسي كنسبة من طول الكاحل إلى الكعب. الحدود التي يستخدمها التطبيق: 12% و25%، وهي حدود اختارها التطبيق ولم تأتِ من دراسة.</p>
+    </div>
+    <div class="card soft"><h3>قوس القدم</h3>
+      <p style="margin:0 0 6px">غير مقيس. نقاط الجسم التي يستخرجها التطبيق لا تحتوي منتصف القدم، فأي رقم لقوس القدم سيكون مخترعاً.</p>
+      <p class="hint" style="margin:0">القوس يُقاس سريرياً أو من صورة قريبة للقدم من الجانب مع علامة على القوس. الفيديو لا يفرّق بين تسطح القدم وبين ميل يبدو من وضع الكاحل أو الوزن.</p>
     </div>
     <p class="fine">هذا فحص منفصل عن تحليل المشي، ولا يُضاف إلى تقرير المشي.</p>`;
 }
