@@ -184,6 +184,12 @@ input[type=range]{width:100%;accent-color:#2f6b52}
 .chip.ok{background:#e3f1e9;color:#1f6b4b}
 .chip.warn{background:#f7e8d6;color:#8a4b12}
 
+/* pre-capture setup checks */
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 10px}
+.chk{font-size:11.5px;padding:6px 9px;border-radius:9px;background:var(--soft);color:var(--muted)}
+.chk.ok{background:#e3f1e9;color:#1f6b4b}
+.chk.bad{background:#f7e8d6;color:#8a4b12}
+
 </style>
 </head>
 <body>
@@ -287,6 +293,7 @@ input[type=range]{width:100%;accent-color:#2f6b52}
 
     <div class="actions">
       <button class="btn primary" id="toCaptureBtn">متابعة إلى التصوير</button>
+      <button class="btn ghost" id="guideBtn">دليل التصوير لكل اتجاه</button>
     </div>
   </section>
 
@@ -307,6 +314,22 @@ input[type=range]{width:100%;accent-color:#2f6b52}
     <p class="fine">إذا لم تكن العلامتان واضحتين في الصورة، تخطَّ المعايرة: ستحصل على الأزمنة بدون سنتيمترات، وهذا أفضل من رقم مخترع.</p>
   </section>
 
+  <!-- 2c. capture guidance, one screen per view, re-openable -->
+  <section class="screen" id="screen-guide" hidden>
+    <h2>دليل التصوير</h2>
+    <p class="lead">اتّبع نفس الإعداد في كل مرة حتى تكون المقارنة بين الجلسات صحيحة.</p>
+    <div class="segmented" id="guideTabs">
+      <button class="seg active" data-guide="side">جانبي</button>
+      <button class="seg" data-guide="front">أمامي</button>
+    </div>
+    <div id="guideBody"></div>
+    <div class="actions">
+      <button class="btn primary" id="guideGoBtn">التصوير الآن</button>
+      <button class="btn ghost" id="guideBothBtn">الجلسة الكاملة: الجانبي ثم الأمامي</button>
+    </div>
+    <p class="fine">الترتيب المقترح: الجانبي أولاً لأنه يحمل الأزمنة والخطوة، ثم الأمامي الذي يكمل حكم التماثل. التطبيق لا يرفع شيئاً.</p>
+  </section>
+
   <!-- 3. capture -->
   <section class="screen" id="screen-capture" hidden>
     <h2>التصوير</h2>
@@ -320,6 +343,12 @@ input[type=range]{width:100%;accent-color:#2f6b52}
       <div class="rec-info" id="recInfo" hidden></div>
     </div>
     <p class="hint" id="captureHint">ضع الهاتف على حامل، وتأكد أن الجسم كامل داخل الإطار.</p>
+    <div class="checks" id="setupChecks" hidden>
+      <div class="chk" id="chkBody">الجسم كامل في الإطار</div>
+      <div class="chk" id="chkDist">المسافة مناسبة</div>
+      <div class="chk" id="chkLight">الإضاءة كافية</div>
+      <div class="chk" id="chkSteady">الكاميرا ثابتة</div>
+    </div>
     <div class="actions">
       <button class="btn primary" id="recordBtn">تشغيل الكاميرا</button>
       <button class="btn ghost" id="pickBtn">اختيار فيديو من الجهاز</button>
@@ -1332,7 +1361,7 @@ function computeMetrics(frames, ctx) {
 import { analyze, loadModel, detectPose, interpret } from './gait.js';
 
 const $ = (id) => document.getElementById(id);
-const screens = ['home', 'setup', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'about'];
+const screens = ['home', 'setup', 'guide', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'about'];
 const stack = [];
 let current = 'home';
 
@@ -1417,6 +1446,111 @@ $('toCaptureBtn').addEventListener('click', () => {
   startCamera();
 });
 
+/* ---------------- capture guidance, one screen per view ---------------- */
+const GUIDE = {
+  side: {
+    title: 'التصوير الجانبي',
+    purpose: 'الجانبي هو الأساس: منه تُقاس الأزمنة وزمن الارتكاز والفرق بين الجانبين، ومنه طول الخطوة والسرعة — وهذان يحتاجان معايرة، وإلا يظهران بلا وحدة.',
+    lines: [
+      'ضع الهاتف على حامل أو شيء ثابت، في ارتفاع الوسط تقريباً، ولا تحمله بيدك.',
+      'المسافة: 3–4 أمتار من مسار المشي، بحيث يدخل الجسم كامل من الرأس إلى القدمين.',
+      'قف في طرف الإطار وامشِ موازياً للكاميرا بحيث تمرّ أمامها، لا نحوها.',
+      'امشِ 6 خطوات واضحة على الأقل؛ عشر خطوات هي الهدف الافتراضي للتسجيل التلقائي.',
+      'أزل ما على الأرض من عوائق، وامشِ على سطح مستوٍ في خط مستقيم.',
+      'حذاء مغلق مسطح، ونفس الحذاء في كل قياس.',
+      'إضاءة كافية من أمامك أو من الجانب، بلا شمس مباشرة في الكادر أو خلفك.',
+      'للسنتيمترات: علّم مسافة معروفة (متران افتراضياً) على خط المشي، ثم المس نقطتيها بعد اختيار الفيديو.',
+    ],
+    diagram: `<svg viewBox="0 0 320 150" class="diagram" role="img" aria-label="رسم: هاتف على حامل على الجانب، وشخص يمشي موازياً للكاميرا">
+      <line x1="16" y1="126" x2="304" y2="126" stroke="#cfcabc" stroke-width="2"/>
+      <rect x="18" y="66" width="16" height="28" rx="3" fill="#2f6b52"/>
+      <line x1="26" y1="94" x2="26" y2="126" stroke="#2f6b52" stroke-width="2"/>
+      <text x="26" y="142" text-anchor="middle" font-size="9" fill="#8a8577">الكاميرا</text>
+      <g stroke="#8a8577" stroke-width="2" fill="none">
+        <circle cx="150" cy="60" r="7"/><line x1="150" y1="67" x2="150" y2="92"/>
+        <line x1="150" y1="92" x2="138" y2="124"/><line x1="150" y1="92" x2="162" y2="124"/>
+        <line x1="150" y1="72" x2="132" y2="86"/><line x1="150" y1="72" x2="168" y2="86"/>
+      </g>
+      <line x1="110" y1="134" x2="210" y2="134" stroke="#2f6b52" stroke-width="2" marker-end="url(#a)"/>
+      <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2f6b52"/></marker></defs>
+      <text x="160" y="148" text-anchor="middle" font-size="9" fill="#2f6b52">اتجاه المشي</text>
+    </svg>`,
+    missing: 'بدون الجانبي لا يوجد زمن ارتكاز ولا طول خطوة ولا سرعة، ويبقى الإيقاع وحده.',
+  },
+  front: {
+    title: 'التصوير الأمامي',
+    purpose: 'الأمامي يعطي ميل الحوض وعرض قاعدة المشي والتأرجح الجانبي، وبه يكتمل حكم التماثل بين الجانبين.',
+    lines: [
+      'ضع الهاتف على حامل في ارتفاع الصدر أو الوسط، أمام مسار المشي مباشرة.',
+      'المسافة: 3–4 أمتار، والجسم كامل داخل الإطار من الرأس إلى القدمين.',
+      'امشِ نحو الكاميرا أو بعيداً عنها في خط مستقيم، ولا تمشِ بالعرض أمامها.',
+      'امشِ 6 خطوات واضحة على الأقل بنفس الإيقاع الطبيعي.',
+      'أزل العوائق، وسطح مستوٍ، وحذاء مغلق مسطح.',
+      'إضاءة متساوية على الجانبين؛ الظل القوي من جانب واحد يغيّر النتيجة.',
+      'لا تحتاج مسافة معروفة هنا: عرض قاعدة المشي والتأرجح نسبة إلى عرض حوضك، وليسا سنتيمترات.',
+    ],
+    diagram: `<svg viewBox="0 0 320 150" class="diagram" role="img" aria-label="رسم: هاتف أمام مسار المشي وشخص يمشي نحوه">
+      <line x1="16" y1="126" x2="304" y2="126" stroke="#cfcabc" stroke-width="2"/>
+      <rect x="150" y="40" width="16" height="28" rx="3" fill="#2f6b52"/>
+      <line x1="158" y1="68" x2="158" y2="126" stroke="#2f6b52" stroke-width="2"/>
+      <text x="158" y="142" text-anchor="middle" font-size="9" fill="#8a8577">الكاميرا أمام المسار</text>
+      <g stroke="#8a8577" stroke-width="2" fill="none">
+        <circle cx="158" cy="20" r="6"/><line x1="158" y1="26" x2="158" y2="34"/>
+      </g>
+      <line x1="158" y1="36" x2="158" y2="60" stroke="#2f6b52" stroke-width="2" stroke-dasharray="4 3"/>
+      <text x="205" y="52" font-size="9" fill="#2f6b52">اتجاه المشي</text>
+    </svg>`,
+    missing: 'بدون الأمامي يبقى ميل الحوض والتأرجح غير معروفين، وحكم التماثل ناقصاً.',
+  },
+};
+
+let guideView = 'side';
+
+function renderGuide() {
+  const g = GUIDE[guideView];
+  document.querySelectorAll('#guideTabs .seg').forEach((b) => b.classList.toggle('active', b.dataset.guide === guideView));
+  $('guideBody').innerHTML = `
+    <div class="card">
+      <h3>${g.title}</h3>
+      <p class="hint" style="margin:0 0 8px">${g.purpose}</p>
+      ${g.diagram}
+      <ul class="plain" style="margin-top:10px">${g.lines.map((l) => `<li>${l}</li>`).join('')}</ul>
+      <p class="hint" style="margin:10px 0 0">${g.missing}</p>
+    </div>
+    <div class="card soft">
+      <h3>ما يتحقق منه التطبيق قبل التسجيل</h3>
+      <p class="hint" style="margin:0">الجسم كامل في الإطار، والمسافة مناسبة، والإضاءة كافية، والكاميرا ثابتة — تظهر كلها كإشارات في شاشة التصوير. عدد الخطوات يُتحقق منه بعد التحليل.</p>
+    </div>`;
+  $('guideGoBtn').textContent = guideView === 'side' ? 'التصوير الجانبي الآن' : 'التصوير الأمامي الآن';
+}
+
+document.querySelectorAll('#guideTabs .seg').forEach((b) => b.addEventListener('click', () => {
+  guideView = b.dataset.guide;
+  state.view = guideView;
+  renderGuide();
+}));
+
+function openGuide(view) {
+  if (view) guideView = view;
+  renderGuide();
+  show('guide');
+}
+
+$('guideBtn').addEventListener('click', () => openGuide(state.view));
+$('guideGoBtn').addEventListener('click', () => {
+  state.view = guideView;
+  document.querySelectorAll('#seg-view .seg, .segmented .seg[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === guideView));
+  $('viewHint').textContent = guideView === 'side'
+    ? 'الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع.'
+    : 'الأمامي: المشي نحو الكاميرا أو بعيداً عنها. يعطي الإيقاع وزمن الخطوة، ومؤشرين نسبيين لعرض قاعدة المشي والتأرجح الجانبي. لا يعطي سرعة ولا طول خطوة.';
+  show('capture');
+  startCamera();
+});
+$('guideBothBtn').addEventListener('click', () => {
+  state.session = { plan: ['side', 'front'], done: [] };
+  openGuide('side');
+});
+
 /* ---------------- live readiness gate + auto capture ---------------- */
 const GATE_REASONS = {
   'no-person': 'لا نرى شخصاً في الإطار — تأكد أن أحداً يمشي أمام الكاميرا',
@@ -1438,6 +1572,8 @@ const gate = {
   light: 255,
   lightAt: 0,
   steps: 0,
+  prevLum: null,
+  motion: 0,
   auto: false,
   foot: { l: { max: 0, air: false, last: 0 }, r: { max: 0, air: false, last: 0 } },
 };
@@ -1455,8 +1591,19 @@ function measureLight(v) {
     g.drawImage(v, 0, 0, 64, 36);
     const d = g.getImageData(0, 0, 64, 36).data;
     let s = 0;
-    for (let i = 0; i < d.length; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const lum = new Float32Array(64 * 36);
+    for (let i = 0, k = 0; i < d.length; i += 4, k++) {
+      const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      lum[k] = v; s += v;
+    }
     gate.light = s / (d.length / 4);
+    if (gate.prevLum) {
+      let diff = 0;
+      for (let i = 0; i < lum.length; i += 3) diff += Math.abs(lum[i] - gate.prevLum[i]);
+      const n = Math.ceil(lum.length / 3);
+      gate.motion = gate.motion ? gate.motion * 0.6 + (diff / n) * 0.4 : diff / n;
+    }
+    gate.prevLum = lum;
   } catch (e) { /* frame not ready */ }
 }
 
@@ -1473,6 +1620,34 @@ function evaluateGate(lm) {
   if (bodyH < 0.22) return { ok: false, reason: 'too-far' };
   if (gate.light < 45) return { ok: false, reason: 'dark' };
   return { ok: true, reason: 'ready' };
+}
+
+function setChk(id, ok, unknown) {
+  const el = $(id);
+  if (!el) return;
+  el.className = 'chk ' + (unknown ? '' : (ok ? 'ok' : 'bad'));
+  el.textContent = el.textContent.replace(/^[✓✕·]\s*/, '');
+  el.textContent = (unknown ? '· ' : (ok ? '✓ ' : '✕ ')) + el.textContent;
+}
+
+function renderSetupChecks(lm) {
+  const box = $('setupChecks');
+  if (!box) return;
+  box.hidden = false;
+  let bodyOk = false, distOk = false;
+  if (lm) {
+    const nose = lm[0], la = lm[27], ra = lm[28];
+    if (nose && nose.v > 0.5) {
+      const footY = Math.max(la && la.v > 0.45 ? la.y : 0, ra && ra.v > 0.45 ? ra.y : 0);
+      const h = footY - nose.y;
+      bodyOk = footY > 0 && nose.y > 0.02 && footY < 0.985;
+      distOk = h >= 0.22 && h <= 0.92;
+    }
+  }
+  setChk('chkBody', bodyOk, !lm);
+  setChk('chkDist', distOk, !lm);
+  setChk('chkLight', gate.light >= 45, gate.light > 250);
+  setChk('chkSteady', gate.motion < 18, gate.motion === 0);
 }
 
 function renderGate(verdict, heldMs) {
@@ -1539,6 +1714,7 @@ function startGate() {
       return;
     }
 
+    renderSetupChecks(lm);
     if (state.recording) {
       $('gateMsg').hidden = true;
       $('countdown').hidden = true;
@@ -1960,6 +2136,17 @@ function renderResults(r) {
 
     const PERS = [['حركي / تأهيلي', interp.perspectives.motor], ['وقائي', interp.perspectives.prevention], ['طبي', interp.perspectives.medical], ['متابعة', interp.perspectives.followup]];
     parts.push(PERS.map(([title, list]) => `<div class="card soft"><h3>${title}</h3><ul class="plain">${list.map((x) => `<li>${x}</li>`).join('')}</ul></div>`).join(''));
+    const missing = r.view === 'side' ? 'front' : 'side';
+    const missingText = r.view === 'side'
+      ? 'هذا فيديو جانبي: ميل الحوض وعرض قاعدة المشي والتأرجح الجانبي غير متاحة، وحكم التماثل يبقى ناقصاً حتى تصوّر من الأمام.'
+      : 'هذا فيديو أمامي: زمن الارتكاز وطول الخطوة والسرعة غير متاحة، لأنها تحتاج عرضاً جانبياً.';
+    parts.push(`<div class="card soft">
+      <h3>الاتجاه الآخر</h3>
+      <p style="margin:0 0 8px">${missingText}</p>
+      <button class="btn ghost" id="otherViewBtn">التصوير ${r.view === 'side' ? 'الأمامي' : 'الجانبي'} الآن</button>
+      <button class="btn ghost" id="guideFromResults">دليل التصوير</button>
+    </div>`);
+
     parts.push(`<p class="fine">هذه قراءة آلية لقواعد ثابتة داخل التطبيق، وليست تشخيصاً ولا خطة علاج. الأرقام تقديرية من فيديو هاتف واحد.</p>`);
 
     const ind = indicators(m, r.view);
@@ -2027,6 +2214,9 @@ function renderResults(r) {
   $('againBtn').addEventListener('click', () => { show('capture'); startCamera(); });
   const rb = $('replayBtn');
   if (rb) rb.addEventListener('click', () => openReplay(r));
+  if (state.session && r.ok) {
+    if (!state.session.done.includes(r.view)) state.session.done.push(r.view);
+  }
   if (r.ok) {
     recordSession(r);
     $('resultBody').insertAdjacentHTML('beforeend', `<div class="card soft"><div class="row"><span class="k">السجل على هذا الجهاز</span><span class="v">${historyOn() ? 'مفعّل' : 'متوقف'}</span></div>
@@ -2038,6 +2228,10 @@ function renderResults(r) {
       renderResults(r);
     });
   }
+  const ov = $('otherViewBtn');
+  if (ov) ov.addEventListener('click', () => { state.view = missing; openGuide(missing); });
+  const gf = $('guideFromResults');
+  if (gf) gf.addEventListener('click', () => openGuide(r.view));
   $('copyBtn').addEventListener('click', () => copySummary(r));
   const rep = $('reportBtn');
   if (rep) rep.addEventListener('click', () => shareReport(r));
@@ -2531,4 +2725,4 @@ window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanva
 
 </script>
 </body>
-</html>
+  </html>
