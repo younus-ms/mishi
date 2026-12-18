@@ -1,3 +1,30 @@
+# Mishi (مِشية) — gait analysis from phone video
+
+> **An Arabic PWA that analyses a person's walking from a phone video, entirely on the device. No video is uploaded.**
+>
+> **تطبيق ويب عربي يحلّل المشي من فيديو هاتف، على الجهاز نفسه. الفيديو لا يُرفع لأي خادم.**
+
+<p align="center"><img src="screenshots/home.png" width="320" alt="Mishi home screen"></p>
+
+Live app: <https://younus-ms.github.io/mishi/>
+
+## How to run
+
+The whole app is the static folder `docs/`. No build step, no dependencies.
+
+```bash
+git clone https://github.com/younus-ms/mishi.git
+cd mishi/docs
+python3 -m http.server 8000
+# open http://localhost:8000/ (the service worker needs http, not file://)
+```
+
+Or just open the live link above on a phone and add it to the home screen. It works offline after the first load.
+
+**Screenshot note:** the image shows the home screen of the running app. Measurements appear after you record or pick a video; no sample video is bundled.
+
+---
+
 # مِشية — تحليل المشي من فيديو هاتف
 
 تطبيق ويب (PWA) بالعربية يحلّل مشية شخص من فيديو يصوّره أو يختاره من هاتفه،
