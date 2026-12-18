@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-QB/HJ4QMoy/GmWXeptjT29W/uayyjnBKqPMvfD32aWM=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -546,6 +548,12 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
 </main>
 
 <script type="module">
+/* Clickjacking guard. GitHub Pages cannot send X-Frame-Options or a
+ * frame-ancestors header, so the app refuses to run inside a frame. */
+if (window.top !== window.self) {
+  try { window.top.location = window.self.location.href; } catch (e) {}
+  throw new Error("framed");
+}
 /* gait.js — on-device gait analysis engine (MediaPipe Pose Landmarker)
  *
  * Design notes (see build notes, §5):
@@ -1744,7 +1752,10 @@ function computeMetrics(frames, ctx) {
 
 /* ---- app.js ---- */
 /* app.js — UI flow for مِشية (gait analysis PWA) */
-import { analyze, loadModel, detectPose, interpret, analyzePosture, analyzeFoot } from './gait.js';
+/* Security review 2026-12-18: this line used to be a static import of
+ * './gait.js', a file that is not part of the deployed single-file build.
+ * A static import that 404s stops the entire module, so the app never
+ * started. The engine is already inline in this file; the import is gone. */
 
 const $ = (id) => document.getElementById(id);
 const screens = ['home', 'setup', 'guide', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'posture', 'about'];
@@ -2625,6 +2636,37 @@ function evDrawPanel(ctx, cw, ch, crop, cand, view) {
   for (const i of [23, 24, 11, 12, 27, 28, 29, 30]) dot(i, Math.max(2.5, cw * 0.008));
 }
 
+/* Privacy: these panels leave the device as soon as the owner shares them,
+ * so the face and the top of the chest are pixelated on both of them. */
+function maskFace(ctx, cand, crop, CW, CH) {
+  const pts = [];
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    const p = cand.lm[i];
+    if (p && p[2] > 0.2) pts.push(p);
+  }
+  if (pts.length < 3) return;
+  const sx = CW / crop.w, sy = CH / crop.h;
+  const xs = pts.map((p) => (p[0] * EVW - crop.x) * sx);
+  const ys = pts.map((p) => (p[1] * EVH - crop.y) * sy);
+  const padX = CW * 0.07;
+  const x0 = Math.max(0, Math.min(...xs) - padX);
+  const x1 = Math.min(CW, Math.max(...xs) + padX);
+  const y0 = Math.max(0, Math.min(...ys) - CH * 0.06);
+  const y1 = Math.min(CH, Math.max(...ys) + CH * 0.06);
+  const w = x1 - x0, h = y1 - y0;
+  if (w < 6 || h < 6) return;
+  const s = Math.max(4, Math.round(Math.min(w, h) / 9));
+  const tmp = document.createElement('canvas');
+  tmp.width = Math.max(1, Math.round(w / s));
+  tmp.height = Math.max(1, Math.round(h / s));
+  const tc = tmp.getContext('2d');
+  tc.drawImage(ctx.canvas, x0, y0, w, h, 0, 0, tmp.width, tmp.height);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(tmp, 0, 0, tmp.width, tmp.height, x0, y0, w, h);
+  ctx.restore();
+}
+
 function evWhy(cand) {
   const bits = ['الجسم كامل داخل الإطار', `ثقة النقاط ${Math.round(cand.visMean * 100)}%`];
   bits.push(cand.motion < 0.008 ? 'أقل حركة بين الإطارات' : 'حركة قليلة بين الإطارات');
@@ -2657,6 +2699,8 @@ async function buildEvidence(r, idx = 0) {
   clean.getContext('2d').drawImage(v, crop.x, crop.y, crop.w, crop.h, 0, 0, CW, CH);
   skel.getContext('2d').drawImage(v, crop.x, crop.y, crop.w, crop.h, 0, 0, CW, CH);
   evDrawPanel(skel.getContext('2d'), CW, CH, crop, cand, r.view);
+  maskFace(clean.getContext('2d'), cand, crop, CW, CH);
+  maskFace(skel.getContext('2d'), cand, crop, CW, CH);
   const out = {
     ok: true,
     t: +cand.t.toFixed(2),
@@ -3349,9 +3393,11 @@ function sessionRow(r) {
     speed: m.speed, stepLength: m.stepLength, trunk: m.trunk, asym: m.asym,
     stepWidth: m.stepWidth, sway: m.sway,
     calMode: cal.mode, calConf: cal.confidence,
-    ev: (historyOn() && state.evidence && state.evidence.ok)
-      ? { t: state.evidence.t, why: state.evidence.why, clean: state.evidence.clean, skel: state.evidence.skel }
-      : null,
+    /* Security review 2026-12-18: evidence images are no longer written to
+     * localStorage. The history screen promises that no image is saved, and
+     * the browser store on this host is shared with every other page served
+     * from the same address. Images stay in memory for this session only. */
+    ev: null,
   };
 }
 function recordSession(r) {
@@ -3434,7 +3480,8 @@ $('histToggle').addEventListener('click', () => {
 });
 $('histDelete').addEventListener('click', () => {
   if (!confirm('حذف كل الجلسات المحفوظة على هذا الجهاز؟')) return;
-  saveHistory([]);
+  try { localStorage.removeItem(HIST_KEY); } catch (e) {}
+  state.evidence = null;
   renderHistory();
 });
 

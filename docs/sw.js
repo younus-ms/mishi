@@ -2,14 +2,19 @@
  * The app shell is local; the pose model and its WASM runtime come from the
  * versioned CDN and are cached on install, so after the first load the whole
  * pipeline runs with no network. Video never leaves the device either way.
+ *
+ * Security review 2026-12-18:
+ *  - the shell list now names only files that exist in this folder (it used to
+ *    list app.js, gait.js and style.css, which are not shipped, so the install
+ *    step always failed on three 404s);
+ *  - only the shell and the two pinned CDN origins are ever cached, so a
+ *    response from anywhere else cannot end up in the cache;
+ *  - VERSION is bumped so every installed copy drops the old cache.
  */
-const VERSION = 'mishi-v15';
+const VERSION = 'mishi-v16';
 const SHELL = [
   './',
   './index.html',
-  './style.css',
-  './app.js',
-  './gait.js',
   './manifest.webmanifest',
   './icons/icon.svg',
 ];
@@ -20,6 +25,7 @@ const ASSETS = [
   CDN + '/wasm/vision_wasm_internal.wasm',
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
 ];
+const CACHEABLE_HOSTS = ['cdn.jsdelivr.net', 'storage.googleapis.com'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -48,7 +54,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Navigations: cache-first on the shell so the app opens offline.
+  // Navigations: network first so a new build shows up, cache only as fallback.
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
       const cache = await caches.open(VERSION);
@@ -62,8 +68,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  const isAsset = url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'storage.googleapis.com'
-    || url.origin === location.origin;
+  const isAsset = CACHEABLE_HOSTS.includes(url.hostname) || url.origin === location.origin;
   if (!isAsset) return;
 
   event.respondWith((async () => {
