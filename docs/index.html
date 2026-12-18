@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-QB/HJ4QMoy/GmWXeptjT29W/uayyjnBKqPMvfD32aWM=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-tgXzTrkUjMS6/evmxBVhn6hfRTZnIjfObG3JYLaLTbk=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -551,7 +551,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
 /* Clickjacking guard. GitHub Pages cannot send X-Frame-Options or a
  * frame-ancestors header, so the app refuses to run inside a frame. */
 if (window.top !== window.self) {
-  try { window.top.location = window.self.location.href; } catch (e) {}
+  try { document.documentElement.innerHTML = '<body style="font:16px system-ui;padding:24px">هذا التطبيق لا يعمل داخل إطار.</body>'; } catch (e) {}
   throw new Error("framed");
 }
 /* gait.js — on-device gait analysis engine (MediaPipe Pose Landmarker)
