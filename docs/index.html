@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-uMgkwoknax1zxqDq1V9co26bi2eEDa53tNiPfzUgZ3c=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-JEqOPcVLUe5un2ZipgQRMfGfBhNQYeQwgOXGS4PR0Kw=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -2259,7 +2259,10 @@ $('autoBtn').addEventListener('click', () => {
  */
 const CAM_STORE = 'mishi.camera';
 const CAM_EXTRA = {
-  gait: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, min: 24 } },
+  /* ideal only: min values are hard constraints, and a camera that tops out at
+   * 30fps in the requested mode would fail the whole request instead of
+   * opening at 30. */
+  gait: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
   posture: { width: { ideal: 1920 } },
 };
 const camera = { list: [], id: '', switching: false };
@@ -2334,27 +2337,98 @@ async function camOpen(extra) {
     try {
       const stream = await md.getUserMedia({ video, audio: false });
       camera.id = camTrackId(stream) || camera.id;
-      await camList();
-      camRender();
+      /* The device list is filled in once the stream is playing, never while
+       * it is being opened: enumerating devices during capture start-up makes
+       * some Android cameras hand over a single frame and then stall. */
       return stream;
     } catch (e) {
       err = e;
       if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NotReadableError')) break;
     }
   }
-  await camList();
-  camRender();
+  camListSoon();
   throw err || new Error('camera');
 }
 
-/* Show a stream in a <video>. play() is not awaited: the preview starts as
- * soon as frames arrive, and the gate already waits for videoWidth. */
-function camAttach(videoId, stream) {
+/* Count the frames a <video> actually presents, and how far it has played.
+ * requestVideoFrameCallback is the honest signal; currentTime covers browsers
+ * that do not have it. */
+function camArmFrames(v) {
+  if (v.__armed) return;
+  v.__armed = true;
+  if (typeof v.requestVideoFrameCallback === 'function') {
+    const step = () => { v.__frames = (v.__frames || 0) + 1; v.__rvfc = v.requestVideoFrameCallback(step); };
+    v.__rvfc = v.requestVideoFrameCallback(step);
+  }
+}
+function camProgress(v) { return (v.__frames || 0) * 1e6 + Math.round((v.currentTime || 0) * 1000); }
+
+/* Play the element, retrying: a rejection here is exactly what leaves one
+ * frame on screen and nothing after it. */
+async function camPlay(v) {
+  for (let i = 0; i < 3; i++) {
+    try { await v.play(); return true; } catch (e) {
+      if (e && e.name === 'NotSupportedError') return false;
+      await new Promise((r) => setTimeout(r, 150 * (i + 1)));
+    }
+  }
+  return false;
+}
+
+/* If the policy still refuses, the preview must not just sit on one frame: say
+ * so and let a tap start it. */
+function camPlayOnTap(where, videoId) {
   const v = $(videoId);
+  camSay(where, 'المعاينة واقفة — اضغط على الصورة لتشغيلها.');
+  if (v.__tapPlay) return;
+  v.__tapPlay = () => { v.play().then(() => { camSay(where, ''); }).catch(() => {}); };
+  v.addEventListener('click', v.__tapPlay);
+}
+
+/* Wait until the stream is really producing pictures. */
+async function camWaitFrames(v, ms) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    if (v.videoWidth > 0 && camProgress(v) > 0) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+}
+
+/* Put a stream on a <video> and wait until it is really playing.
+ *
+ * Three things are deliberate here, because each of them has frozen a preview:
+ *  - the element is paused and cleared before the new stream is attached, so no
+ *    frame of the old camera can be left behind;
+ *  - play() is awaited and retried, because a swallowed rejection shows one
+ *    frame and then nothing;
+ *  - muted, playsinline and autoplay are set as properties and as attributes
+ *    before play(), because the autoplay policy reads both.
+ */
+async function camShow(videoId, stream) {
+  const v = $(videoId);
+  const where = videoId === 'posturePreview' ? 'posture' : 'gait';
+  camArmFrames(v);
+  try { v.pause(); } catch (e) {}
+  v.srcObject = null;
+  v.muted = true;
+  v.defaultMuted = true;
+  v.playsInline = true;
+  v.autoplay = true;
+  v.setAttribute('muted', '');
+  v.setAttribute('playsinline', '');
+  v.setAttribute('autoplay', '');
   v.srcObject = stream;
-  const p = v.play();
-  if (p && p.catch) p.catch(() => { /* autoplay may need a tap; the tap already happened */ });
+  const played = await camPlay(v);
+  if (!played) camPlayOnTap(where, videoId);
+  await camWaitFrames(v, 2500);
   return v;
+}
+
+/* The device list is read after the preview is running, and only then does the
+ * switch label appear. */
+function camListSoon() {
+  setTimeout(() => { camList().then(camRender, () => {}); }, 600);
 }
 
 /* If the camera disappears (another app took it, a USB camera was unplugged),
@@ -2362,8 +2436,16 @@ function camAttach(videoId, stream) {
 function camWatch(where, stream) {
   const t = stream.getVideoTracks()[0];
   if (!t || !t.addEventListener) return;
+  /* A track can go quiet without ending: another app takes the camera, the
+   * system revokes it. The frame guard catches it; this only makes sure the
+   * guard is running and looking. */
+  t.addEventListener('mute', () => {
+    if (where === 'posture' ? postureState.stream !== stream : state.stream !== stream) return;
+    camGuardStart(where, stream);
+  });
   t.addEventListener('ended', () => {
     if (where === 'posture' ? postureState.stream !== stream : state.stream !== stream) return;
+    camGuardStop(where);
     if (where === 'posture') {
       postureState.stream = null;
       $('postureMsg').hidden = false;
@@ -2378,6 +2460,101 @@ function camWatch(where, stream) {
     }
     camRender();
   });
+}
+
+/* ---------------- live preview guard ----------------
+ * A stream can be live and still stop delivering frames: the camera is taken by
+ * another app, the HAL hands over one frame and nothing more, or the element is
+ * left paused by the autoplay policy. Nothing in the app would notice, and the
+ * preview would sit on its first frame looking like a working camera. This
+ * checks that the picture keeps moving and re-opens the camera once if it does
+ * not. It stands aside while a recording is running, because the recorder is
+ * bound to the stream it started on.
+ */
+const camGuards = { gait: null, posture: null };
+
+function camOwner(where) { return where === 'posture' ? postureState : state; }
+function camVideoId(where) { return where === 'posture' ? 'posturePreview' : 'preview'; }
+
+function camGuardStop(where) {
+  const g = camGuards[where];
+  if (g && g.timer) clearInterval(g.timer);
+  camGuards[where] = null;
+}
+
+function camGuardStart(where, stream) {
+  camGuardStop(where);
+  const g = { stream, shown: -1, luma: null, still: 0, same: 0, tries: 0, timer: 0 };
+  camGuards[where] = g;
+  g.timer = setInterval(() => { camGuardTick(where); }, 2000);
+}
+
+/* A 32x18 fingerprint of what the element is showing. Two checks are made,
+ * because a preview can stop in two different ways: the element stops
+ * presenting frames at all, or it keeps presenting the same frame forever. A
+ * real camera never repeats a frame bit for bit, so identical fingerprints
+ * over several checks mean the stream itself has stopped, not that the room is
+ * quiet. */
+let camGuardCanvas = null;
+function camLuma(v) {
+  try {
+    const c = camGuardCanvas || (camGuardCanvas = document.createElement('canvas'));
+    if (!c.width) { c.width = 32; c.height = 18; }
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(v, 0, 0, 32, 18);
+    const d = g.getImageData(0, 0, 32, 18).data;
+    const out = new Float32Array(32 * 18);
+    for (let i = 0, k = 0; i < d.length; i += 4, k++) out[k] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    return out;
+  } catch (e) { return null; }
+}
+function camDiff(a, b) {
+  if (!a || !b) return 999;
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+  return s / a.length;
+}
+
+async function camGuardTick(where) {
+  const g = camGuards[where];
+  if (!g) return;
+  const owner = camOwner(where);
+  if (owner.stream !== g.stream) { camGuardStop(where); return; }
+  const v = $(camVideoId(where));
+  // Only judge a preview the user can actually see: a hidden element paints
+  // nothing, and that must not be read as a dead camera.
+  const screen = v.closest ? v.closest('.screen') : null;
+  if (!screen || screen.hidden) { g.shown = -1; g.luma = null; g.still = 0; g.same = 0; return; }
+  if (state.recording || (postureState.rec && postureState.rec.state === 'recording')) { g.still = 0; g.same = 0; return; }
+  const shown = v.__frames || 0;
+  const luma = camLuma(v);
+  if (shown === g.shown) g.still++; else { g.still = 0; g.shown = shown; }
+  // A live sensor never gives a bit-identical picture twice, so a picture that
+  // does not move at all is a stream that has stopped, not a still room.
+  if (camDiff(luma, g.luma) < 0.6) g.same++; else { g.same = 0; g.luma = luma; }
+  // four seconds without a single new frame, or six with a bit-identical picture
+  if (g.still < 2 && g.same < 3) return;
+  if (g.tries >= 1) {
+    camGuardStop(where);
+    camSay(where, 'المعاينة واقفة. اضغط على الصورة، أو «تشغيل الكاميرا» تاني.');
+    return;
+  }
+  g.tries++;
+  camSay(where, 'المعاينة واقفة — بنعيد تشغيل الكاميرا…');
+  try {
+    const stream = await camOpen(CAM_EXTRA[where]);
+    owner.stream = stream;
+    await camShow(camVideoId(where), stream);
+    camWatch(where, stream);
+    camGuardStart(where, stream);
+    camSay(where, '');
+    if (where === 'posture') $('postureMsg').hidden = true;
+    else { $('viewerMsg').hidden = true; $('recordBtn').textContent = 'ابدأ التسجيل'; loadModel('lite').then(() => startGate()).catch(() => {}); }
+    camRender();
+  } catch (e) {
+    camGuardStop(where);
+    camSay(where, 'الكاميرا مش بتشتغل. اقفل التطبيق وافتحه تاني، أو اختار فيديو من الجهاز.');
+  }
 }
 
 function camSay(where, text) {
@@ -2417,27 +2594,32 @@ async function camSwitch(where) {
   camera.switching = true;
   camSay(where, '');
   camRender();
+  camGuardStop(where);
   if (owner.stream) { owner.stream.getTracks().forEach((t) => t.stop()); owner.stream = null; }
   if (where !== 'posture') stopGate();
   try {
     camRemember(next.deviceId);
     camera.id = next.deviceId;
     owner.stream = await camOpen(CAM_EXTRA[where]);
-    camAttach(videoId, owner.stream);
+    await camShow(videoId, owner.stream);
     camWatch(where, owner.stream);
+    camGuardStart(where, owner.stream);
   } catch (e) {
     // Put the previous camera back rather than leave him with a dead preview.
     camera.id = prev;
     camRemember(prev);
     try {
       owner.stream = await camOpen(CAM_EXTRA[where]);
-      camAttach(videoId, owner.stream);
+      await camShow(videoId, owner.stream);
       camWatch(where, owner.stream);
+      camGuardStart(where, owner.stream);
       camSay(where, 'الكاميرا التانية مش متاحة. رجعنا للكاميرا اللي كانت شغالة.');
     } catch (e2) {
+      camGuardStop(where);
       camSay(where, 'الكاميرا مش متاحة. اضغط «تشغيل الكاميرا» أو اختار فيديو من الجهاز.');
     }
   }
+  camListSoon();
   if (where === 'posture') {
     $('postureMsg').hidden = !!owner.stream;
     $('postureRecBtn').textContent = owner.stream ? 'ابدأ التسجيل (8 ثوانٍ)' : 'تشغيل الكاميرا';
@@ -2467,8 +2649,10 @@ async function startCamera() {
   msg.textContent = 'جاري تشغيل الكاميرا…';
   try {
     state.stream = await camOpen(CAM_EXTRA.gait);
-    camAttach('preview', state.stream);
+    await camShow('preview', state.stream);
     camWatch('gait', state.stream);
+    camGuardStart('gait', state.stream);
+    camListSoon();
     msg.hidden = true;
     $('recordBtn').textContent = 'ابدأ التسجيل';
     $('recordBtn').disabled = false;
@@ -3464,8 +3648,10 @@ async function postureCamera() {
   if (postureState.stream) return;
   try {
     postureState.stream = await camOpen(CAM_EXTRA.posture);
-    camAttach('posturePreview', postureState.stream);
+    await camShow('posturePreview', postureState.stream);
     camWatch('posture', postureState.stream);
+    camGuardStart('posture', postureState.stream);
+    camListSoon();
     $('postureMsg').hidden = true;
     $('postureRecBtn').textContent = 'ابدأ التسجيل (8 ثوانٍ)';
     camSay('posture', '');
