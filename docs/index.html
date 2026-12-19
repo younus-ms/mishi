@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-8SeHPScObhMVojVTEGterMZuAE2043AzSYX8QhCkN7g=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-uMgkwoknax1zxqDq1V9co26bi2eEDa53tNiPfzUgZ3c=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -88,6 +88,14 @@ input[type=number]{
   position:absolute;top:12px;inset-inline-start:12px;width:12px;height:12px;border-radius:50%;
   background:#e2533f;box-shadow:0 0 0 4px rgba(226,83,63,.25);
 }
+.cam-pill{
+  position:absolute;bottom:56px;inset-inline-end:10px;display:flex;align-items:center;
+  min-height:40px;padding:9px 13px;border-radius:999px;appearance:none;
+  border:1px solid rgba(255,255,255,.4);background:rgba(17,17,17,.66);color:#f4f1e8;
+  font-family:inherit;font-size:13.5px;font-weight:600;line-height:1;
+}
+.cam-pill:disabled{opacity:.6}
+.cam-pill[hidden]{display:none}
 .viewer-msg{
   position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   color:#e9e5da;font-size:14px;text-align:center;padding:24px;
@@ -365,6 +373,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
     <div class="viewer">
       <video id="preview" playsinline muted></video>
       <div class="frame-guide" aria-hidden="true"></div>
+      <button class="cam-pill" id="camBtn" type="button" hidden>تبديل الكاميرا</button>
       <div class="rec-dot" id="recDot" hidden></div>
       <div class="viewer-msg" id="viewerMsg">الكاميرا غير مفعّلة بعد</div>
       <div class="gate" id="gateMsg" hidden></div>
@@ -381,7 +390,6 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
     </div>
     <div class="actions">
       <button class="btn primary" id="recordBtn">تشغيل الكاميرا</button>
-      <button class="btn ghost" id="camBtn" hidden>تبديل الكاميرا</button>
       <button class="btn ghost" id="pickBtn">اختيار فيديو من الجهاز</button>
       <button class="btn ghost" id="autoBtn">التصوير التلقائي: مفعّل</button>
       <input type="file" id="fileInput" accept="video/*" hidden>
@@ -470,11 +478,11 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
     </div>
     <div class="viewer">
       <video id="posturePreview" playsinline muted></video>
+      <button class="cam-pill" id="postureCamBtn" type="button" hidden>تبديل الكاميرا</button>
       <div class="viewer-msg" id="postureMsg">الكاميرا غير مفعّلة بعد</div>
     </div>
     <div class="actions">
       <button class="btn primary" id="postureRecBtn">تشغيل الكاميرا</button>
-      <button class="btn ghost" id="postureCamBtn" hidden>تبديل الكاميرا</button>
       <button class="btn ghost" id="posturePickBtn">اختيار فيديو من الجهاز</button>
       <input type="file" id="postureFile" accept="video/*" hidden>
     </div>
@@ -2388,7 +2396,7 @@ function camRender() {
     if (!btn) return;
     btn.hidden = !live;
     btn.disabled = camera.switching || busy || n < 2;
-    btn.textContent = n > 1 ? 'الكاميرا: ' + name + ' · تبديل' : 'كاميرا واحدة متاحة';
+    btn.textContent = n > 1 ? 'تبديل · ' + name : 'كاميرا واحدة';
   });
 }
 
