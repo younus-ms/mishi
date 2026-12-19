@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-y7QgA52ircmWlBMyCjit5vqQ7kRE41ZnGXt/8N2bt/c=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-8SeHPScObhMVojVTEGterMZuAE2043AzSYX8QhCkN7g=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -372,6 +372,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
       <div class="rec-info" id="recInfo" hidden></div>
     </div>
     <p class="hint" id="captureHint">ضع الهاتف على حامل، وتأكد أن الجسم كامل داخل الإطار.</p>
+    <p class="hint" id="camHint" hidden></p>
     <div class="checks" id="setupChecks" hidden>
       <div class="chk" id="chkBody">الجسم كامل في الإطار</div>
       <div class="chk" id="chkDist">المسافة مناسبة</div>
@@ -380,6 +381,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
     </div>
     <div class="actions">
       <button class="btn primary" id="recordBtn">تشغيل الكاميرا</button>
+      <button class="btn ghost" id="camBtn" hidden>تبديل الكاميرا</button>
       <button class="btn ghost" id="pickBtn">اختيار فيديو من الجهاز</button>
       <button class="btn ghost" id="autoBtn">التصوير التلقائي: مفعّل</button>
       <input type="file" id="fileInput" accept="video/*" hidden>
@@ -472,9 +474,11 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
     </div>
     <div class="actions">
       <button class="btn primary" id="postureRecBtn">تشغيل الكاميرا</button>
+      <button class="btn ghost" id="postureCamBtn" hidden>تبديل الكاميرا</button>
       <button class="btn ghost" id="posturePickBtn">اختيار فيديو من الجهاز</button>
       <input type="file" id="postureFile" accept="video/*" hidden>
     </div>
+    <p class="hint" id="postureCamHint" hidden></p>
     <div id="postureBody"></div>
   </section>
 
@@ -2235,6 +2239,218 @@ $('autoBtn').addEventListener('click', () => {
   if (!gate.on) { gate.holdStart = 0; $('gateMsg').hidden = true; $('countdown').hidden = true; }
 });
 
+/* ---------------- camera picker ----------------
+ * One place that decides which camera feeds a preview. The app used to ask
+ * only for "facingMode: environment", so on a phone with a front camera there
+ * was no way to reach the front one at all.
+ *
+ * This module owns three things: the list of cameras the browser exposes,
+ * which one the user picked (remembered for the next visit), and the label on
+ * the switch. It never touches recording or the analysis; it only picks the
+ * source those already use.
+ */
+const CAM_STORE = 'mishi.camera';
+const CAM_EXTRA = {
+  gait: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, min: 24 } },
+  posture: { width: { ideal: 1920 } },
+};
+const camera = { list: [], id: '', switching: false };
+
+function camRemember(id) {
+  try { if (id) localStorage.setItem(CAM_STORE, id); else localStorage.removeItem(CAM_STORE); } catch (e) {}
+}
+function camRemembered() {
+  try { return localStorage.getItem(CAM_STORE) || ''; } catch (e) { return ''; }
+}
+
+/* Cameras that can actually be opened. Before permission is granted every
+ * label and deviceId is an empty string, so this list is empty until a stream
+ * is live; the switch stays hidden rather than offering dead entries. */
+function camUsable() { return camera.list.filter((d) => d.deviceId); }
+function camIndex(list) { return list.findIndex((d) => d.deviceId === camera.id); }
+
+/* Arabic name for one camera. Chrome reports labels such as
+ * "camera2 0, facing back", which is what the word checks look for. */
+function camName(d, i, total) {
+  const t = ((d && d.label) || '').toLowerCase();
+  if (/\b(back|rear|environment|world)\b/.test(t)) return 'الخلفية';
+  if (/\b(front|user|face|selfie)\b/.test(t)) return 'الأمامية';
+  if (d && d.label) return d.label;
+  return total > 1 ? 'كاميرا ' + (i + 1) : 'الكاميرا';
+}
+
+function camCurrentName() {
+  const list = camUsable();
+  const i = camIndex(list);
+  if (i < 0) return list.length ? camName(list[0], 0, list.length) : '';
+  const name = camName(list[i], i, list.length);
+  const same = list.filter((d, j) => camName(d, j, list.length) === name).length > 1;
+  return same && list[i].label ? name + ' (' + list[i].label + ')' : name;
+}
+
+async function camList() {
+  const md = navigator.mediaDevices;
+  if (!md || !md.enumerateDevices) { camera.list = []; return; }
+  let all = [];
+  try { all = await md.enumerateDevices(); } catch (e) { all = []; }
+  const list = all.filter((d) => d.kind === 'videoinput');
+  camera.list = list;
+  // A list without ids is the pre-permission list: it says nothing about which
+  // camera is live, so it must not clear the remembered choice.
+  const authoritative = list.length > 0 && list.every((d) => d.deviceId);
+  if (authoritative && camera.id && camIndex(list) < 0) camera.id = '';
+  if (camera.id) camRemember(camera.id);
+}
+
+function camTrackId(stream) {
+  try {
+    const t = stream.getVideoTracks()[0];
+    const s = t && t.getSettings ? t.getSettings() : null;
+    return (s && s.deviceId) || '';
+  } catch (e) { return ''; }
+}
+
+/* Open a stream: the remembered camera first, then whatever the phone calls
+ * its rear camera, then anything it will give. A refused permission stops at
+ * once instead of retrying, so the user sees the real reason. */
+async function camOpen(extra) {
+  const md = navigator.mediaDevices;
+  if (!md || !md.getUserMedia) throw new Error('unsupported');
+  const tries = [];
+  const saved = camRemembered();
+  if (saved) tries.push(Object.assign({ deviceId: { exact: saved } }, extra));
+  tries.push(Object.assign({ facingMode: { ideal: 'environment' } }, extra));
+  tries.push(Object.assign({}, extra));
+  let err = null;
+  for (const video of tries) {
+    try {
+      const stream = await md.getUserMedia({ video, audio: false });
+      camera.id = camTrackId(stream) || camera.id;
+      await camList();
+      camRender();
+      return stream;
+    } catch (e) {
+      err = e;
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NotReadableError')) break;
+    }
+  }
+  await camList();
+  camRender();
+  throw err || new Error('camera');
+}
+
+/* Show a stream in a <video>. play() is not awaited: the preview starts as
+ * soon as frames arrive, and the gate already waits for videoWidth. */
+function camAttach(videoId, stream) {
+  const v = $(videoId);
+  v.srcObject = stream;
+  const p = v.play();
+  if (p && p.catch) p.catch(() => { /* autoplay may need a tap; the tap already happened */ });
+  return v;
+}
+
+/* If the camera disappears (another app took it, a USB camera was unplugged),
+ * say so and let the button start it again instead of leaving a frozen frame. */
+function camWatch(where, stream) {
+  const t = stream.getVideoTracks()[0];
+  if (!t || !t.addEventListener) return;
+  t.addEventListener('ended', () => {
+    if (where === 'posture' ? postureState.stream !== stream : state.stream !== stream) return;
+    if (where === 'posture') {
+      postureState.stream = null;
+      $('postureMsg').hidden = false;
+      $('postureMsg').textContent = 'الكاميرا اتفصلت. اضغط «تشغيل الكاميرا» تاني.';
+      $('postureRecBtn').textContent = 'تشغيل الكاميرا';
+    } else {
+      state.stream = null;
+      stopGate();
+      $('viewerMsg').hidden = false;
+      $('viewerMsg').textContent = 'الكاميرا اتفصلت. اضغط «تشغيل الكاميرا» تاني.';
+      $('recordBtn').textContent = 'تشغيل الكاميرا';
+    }
+    camRender();
+  });
+}
+
+function camSay(where, text) {
+  const el = $(where === 'posture' ? 'postureCamHint' : 'camHint');
+  if (!el) return;
+  el.hidden = !text;
+  el.textContent = text || '';
+}
+
+function camRender() {
+  const n = camUsable().length;
+  const name = camCurrentName();
+  const busy = state.recording || (postureState.rec && postureState.rec.state === 'recording');
+  [['camBtn', state.stream], ['postureCamBtn', postureState.stream]].forEach(([id, live]) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.hidden = !live;
+    btn.disabled = camera.switching || busy || n < 2;
+    btn.textContent = n > 1 ? 'الكاميرا: ' + name + ' · تبديل' : 'كاميرا واحدة متاحة';
+  });
+}
+
+/* Switch to the next camera on the same screen. Recording is refused first,
+ * because a recorder is bound to the stream it started on. */
+async function camSwitch(where) {
+  if (camera.switching) return;
+  if (state.recording || (postureState.rec && postureState.rec.state === 'recording')) {
+    camSay(where, 'أوقف التسجيل الأول، وبعدها بدّل الكاميرا.');
+    return;
+  }
+  const list = camUsable();
+  if (list.length < 2) { camSay(where, 'هذا الجهاز بيعرض كاميرا واحدة للتطبيق.'); return; }
+  const next = list[(camIndex(list) + 1) % list.length];
+  const prev = camera.id;
+  const owner = where === 'posture' ? postureState : state;
+  const videoId = where === 'posture' ? 'posturePreview' : 'preview';
+  camera.switching = true;
+  camSay(where, '');
+  camRender();
+  if (owner.stream) { owner.stream.getTracks().forEach((t) => t.stop()); owner.stream = null; }
+  if (where !== 'posture') stopGate();
+  try {
+    camRemember(next.deviceId);
+    camera.id = next.deviceId;
+    owner.stream = await camOpen(CAM_EXTRA[where]);
+    camAttach(videoId, owner.stream);
+    camWatch(where, owner.stream);
+  } catch (e) {
+    // Put the previous camera back rather than leave him with a dead preview.
+    camera.id = prev;
+    camRemember(prev);
+    try {
+      owner.stream = await camOpen(CAM_EXTRA[where]);
+      camAttach(videoId, owner.stream);
+      camWatch(where, owner.stream);
+      camSay(where, 'الكاميرا التانية مش متاحة. رجعنا للكاميرا اللي كانت شغالة.');
+    } catch (e2) {
+      camSay(where, 'الكاميرا مش متاحة. اضغط «تشغيل الكاميرا» أو اختار فيديو من الجهاز.');
+    }
+  }
+  if (where === 'posture') {
+    $('postureMsg').hidden = !!owner.stream;
+    $('postureRecBtn').textContent = owner.stream ? 'ابدأ التسجيل (8 ثوانٍ)' : 'تشغيل الكاميرا';
+  } else if (owner.stream) {
+    $('viewerMsg').hidden = true;
+    $('recordBtn').textContent = 'ابدأ التسجيل';
+    loadModel('lite').then(() => startGate()).catch(() => {});
+  } else {
+    $('recordBtn').textContent = 'تشغيل الكاميرا';
+    $('viewerMsg').hidden = false;
+  }
+  camera.switching = false;
+  camRender();
+}
+
+$('camBtn').addEventListener('click', () => camSwitch('gait'));
+$('postureCamBtn').addEventListener('click', () => camSwitch('posture'));
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener('devicechange', () => { camList().then(camRender); });
+}
+
 /* ---------------- camera + recording ---------------- */
 async function startCamera() {
   if (state.stream) return;
@@ -2242,26 +2458,22 @@ async function startCamera() {
   msg.hidden = false;
   msg.textContent = 'جاري تشغيل الكاميرا…';
   try {
-    state.stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: 'environment' },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-        frameRate: { ideal: 60, min: 24 },
-      },
-      audio: false,
-    });
-    const v = $('preview');
-    v.srcObject = state.stream;
-    await v.play();
+    state.stream = await camOpen(CAM_EXTRA.gait);
+    camAttach('preview', state.stream);
+    camWatch('gait', state.stream);
     msg.hidden = true;
     $('recordBtn').textContent = 'ابدأ التسجيل';
+    $('recordBtn').disabled = false;
+    camSay('gait', '');
+    camRender();
     loadModel('lite').then(() => startGate()).catch(() => {});
   } catch (err) {
     msg.hidden = false;
     msg.textContent = 'لا يمكن تشغيل الكاميرا في هذا المتصفح أو تم رفض الإذن. يمكنك اختيار فيديو مسجَّل من الجهاز.';
-    $('recordBtn').disabled = true;
+    // left enabled: after allowing the camera in site settings he can tap again
+    $('recordBtn').disabled = false;
   }
+  camRender();
 }
 
 function pickMimeType() {
@@ -3243,16 +3455,17 @@ document.querySelectorAll('#postureTabs .seg').forEach((b) => b.addEventListener
 async function postureCamera() {
   if (postureState.stream) return;
   try {
-    postureState.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false });
-    const v = $('posturePreview');
-    v.srcObject = postureState.stream;
-    await v.play();
+    postureState.stream = await camOpen(CAM_EXTRA.posture);
+    camAttach('posturePreview', postureState.stream);
+    camWatch('posture', postureState.stream);
     $('postureMsg').hidden = true;
     $('postureRecBtn').textContent = 'ابدأ التسجيل (8 ثوانٍ)';
+    camSay('posture', '');
   } catch (e) {
     $('postureMsg').hidden = false;
     $('postureMsg').textContent = 'لا يمكن تشغيل الكاميرا هنا. استخدم اختيار فيديو من الجهاز.';
   }
+  camRender();
 }
 
 $('postureBtn').addEventListener('click', () => { show('posture'); renderPostureGuide(); });
