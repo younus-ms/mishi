@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-6+IDGsNaO2ZxC/mMselBGpx8O+RficZ4NAWKg2HwWZo=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kxii+xwvDIXSA680iprMVSUAu08YDxkKMbHFTDJPHbY=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -254,7 +254,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
 <header class="topbar" id="topbar">
   <button class="icon-btn" id="backBtn" aria-label="رجوع" hidden>›</button>
   <div class="brand">مِشية</div>
-  <button class="icon-btn" id="langBtn" aria-label="Language / اللغة" hidden>EN</button>
+  <button class="icon-btn" id="langBtn" aria-label="اللغة" hidden>EN</button>
   <div class="net" id="netBadge" hidden>بدون إنترنت</div>
 </header>
 
@@ -2598,6 +2598,15 @@ const I18N_B = {
   b229: ["ضع الهاتف على حامل في ارتفاع الوسط على بعد 2–3 أمتار، بحيث يدخل الظهر كامل من الكتفين إلى الحوض.", "Put the phone on a stand at waist height, 2–3 metres away, so the whole back from shoulders to pelvis is in frame."],
   b230: ["انحنِ ببطء إلى الأمام حتى يقترب ظهرك من الأفقي، وابقَ ساكناً ثانيتين.", "Bend slowly forward until your back is close to horizontal, and hold still for two seconds."],
   b231: ["إضاءة من الجانب تجعل حدود الظهر أوضح؛ تجنّب الشمس المباشرة.", "Light from the side makes the back's outline clearer; avoid direct sun."],
+  b302: ["اللغة", "Language"],
+  b294: ["لا يمكن تشغيل الكاميرا هنا. استخدم اختيار فيديو من الجهاز.", "The camera cannot start here. Use the choose-a-video option from the device."],
+  b295: ["القدمان من ورا، واقف ساكناً، والوزن على القدمين", "Feet from behind, standing still with the weight on both feet"],
+  b296: ["رجوع", "Back"],
+  b297: ["رسم: هاتف أمام مسار المشي وشخص يمشي نحوه", "Diagram: a phone ahead of the walking path with a person walking toward it"],
+  b298: ["رسم: هاتف على حامل على الجانب، وشخص يمشي موازياً للكاميرا", "Diagram: a phone on a stand to the side, with a person walking parallel to the camera"],
+  b299: ["شخص واقف وظهره للكاميرا ثم ينحني ببطء لقدام", "A person standing with their back to the camera, then bending slowly forward"],
+  b300: ["هاتف أمام مسار المشي، وشخص يمشي نحو الكاميرا، ومشية بالعرض مرفوضة", "Phone ahead of the walking path, a person walking toward the camera, and a sideways walk that is refused"],
+  b301: ["هاتف على حامل في ارتفاع الوسط، وشخص يمشي موازياً للكاميرا ويمرّ أمامها", "Phone on a stand at waist height, a person walking parallel to the camera and passing in front of it"],
   b290: ["رسم توضيحي: هاتف على حامل على الجانب ومسار مشي مستقيم", "Diagram: a phone on a stand to the side, with a straight walking path"],
   b291: ["رسم: هاتف خلف الشخص وهو يمشي بعيداً عنه", "Diagram: a phone behind the person walking away"],
   b292: ["هاتف خلف الشخص، والشخص يمشي بعيداً عن الكاميرا", "Phone behind the person, who walks away from the camera"],
@@ -2912,8 +2921,10 @@ function applyLang(next) {
   LANG = next === 'en' ? 'en' : 'ar';
   try { localStorage.setItem(LANG_KEY, LANG); } catch (e) {}
   document.documentElement.lang = LANG;
+  document.title = LANG === 'en' ? 'Mishi — gait analysis from a video' : 'مِشية — تحليل المشي من فيديو';
   document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
   $('langBtn').textContent = LANG === 'ar' ? 'EN' : 'ع';
+  $('langBtn').setAttribute('aria-label', LANG === 'ar' ? 'اللغة' : 'Language');
   $('langBtn').hidden = !LANG_UI;
   translateDom(document.body);
   if (current === 'results' && state.lastResult) renderResults(state.lastResult);

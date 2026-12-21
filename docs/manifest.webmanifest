@@ -1,5 +1,5 @@
 {
-  "name": "مِشية — تحليل المشي من فيديو",
+  "name": "مِشية — Mishi",
   "short_name": "مِشية",
   "lang": "ar",
   "dir": "rtl",
@@ -8,7 +8,7 @@
   "display": "standalone",
   "background_color": "#fbfaf7",
   "theme_color": "#2f6b52",
-  "description": "تحليل مشية من فيديو هاتف، على الجهاز نفسه، بدون رفع الفيديو.",
+  "description": "تحليل مشية من فيديو هاتف، على الجهاز نفسه، بدون رفع الفيديو. Gait analysis from a phone video, on the device itself, with no video upload.",
   "icons": [
     { "src": "./icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]

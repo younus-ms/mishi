@@ -11,7 +11,7 @@
  *    response from anywhere else cannot end up in the cache;
  *  - VERSION is bumped so every installed copy drops the old cache.
  */
-const VERSION = 'mishi-v28';
+const VERSION = 'mishi-v29';
 const SHELL = [
   './',
   './index.html',
