@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-gTxwS+wNN68cZsdVx0flv+z2o1rC3DPKw4RePj4JUys=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-sNzz2kCIZkHheilEPlT62tIHozZK2IL1/UH1JunWCbQ=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -1125,6 +1125,20 @@ function bandFor(age) {
   return { norm: pooledNorm(), pooled: true };
 }
 
+/* One place decides what an asymmetry means, so the card, the indicator and the
+ * report cannot disagree about the same number. */
+const ASYM = { none: 0.05, mild: 0.10 };
+function asymLevel(v) {
+  if (v === null || v === undefined || !isFinite(v)) return 'unknown';
+  return v < ASYM.none ? 'none' : (v <= ASYM.mild ? 'mild' : 'marked');
+}
+const ASYM_TEXT = {
+  none: 'لا فرق واضح بين الجانبين',
+  mild: 'فرق بسيط بين الجانبين',
+  marked: 'فرق ملحوظ بين الجانبين',
+  unknown: 'الفرق بين الجانبين غير متاح',
+};
+
 function statusOf(value, mean, sd) {
   if (value === null || value === undefined || !isFinite(value)) return 'unknown';
   if (value < mean - 2 * sd) return 'below';
@@ -1230,12 +1244,20 @@ export function interpret(result, { age = null } = {}) {
   if (obl !== null && obl !== undefined) sig.push({ key: 'obliquity', label: 'فرق ميل الحوض', value: +obl.toFixed(1), unit: 'درجة', over: obl > 4, limit: '4 درجات' });
   if (lean !== null && lean !== undefined) sig.push({ key: 'lean', label: 'فرق ميل الجذع', value: +lean.toFixed(1), unit: 'درجة', over: lean > 4, limit: '4 درجات' });
   const overCount = sig.filter((x) => x.over).length;
-  const level = sig.length === 0 ? 'unknown' : (overCount === 0 ? 'within' : (overCount === 1 ? 'slight' : 'marked'));
+  let level = sig.length === 0 ? 'unknown' : (overCount === 0 ? 'within' : (overCount === 1 ? 'slight' : 'marked'));
+  /* The card and this verdict must not describe the same number differently:
+   * a marked step-time difference can never read as "a slight difference". */
+  if (asymLevel(m.asym) === 'marked' && level !== 'unknown') level = 'marked';
+  const asymReason = (m.asym === null || m.asym === undefined)
+    ? (result.view === 'side'
+      ? 'الفرق بين الجانبين لا يُقاس من العرض الجانبي: الساقان تتراكبان، فلا يمكن نسب كل خطوة لقدمها. صوّر من الأمام أو من الخلف لهذا الرقم.'
+      : 'الفرق بين الجانبين غير متاح: إحدى القدمين لم تكن واضحة في المقطع، أو دقة الفيديو منخفضة.')
+    : '';
 
   const VERDICT = {
     within: 'لا نرى فرقاً بين الجانبين أكبر من دقة القياس في هذه الجلسة: زمن الخطوة والخطوة نفسها متقاربان. هذا لا ينفي فرقاً صغيراً في طول الساق، لأن الفيديو لا يقيس طول الساق أصلاً.',
     slight: 'هناك فرق بسيط بين الجانبين، وهو قريب من حد دقة القياس. قد يأتي من طريقة المشي في هذه الجلسة أو من الحذاء أو من التعب، ويستحق إعادة قياس قبل أي استنتاج.',
-    marked: 'الفرق بين الجانبين أكبر من دقة القياس ويتكرر في أكثر من إشارة. هذا نمط غير متماثل يستحق قياساً سريرياً. الفيديو لا يقيس طول الساق ولا يستطيع أن يقول إن إحدى الساقين أقصر.',
+    marked: 'الفرق بين الجانبين أكبر من دقة القياس ومن الحد الذي يعتمده التطبيق. هذا نمط غير متماثل يستحق قياساً سريرياً. الفيديو لا يقيس طول الساق ولا يستطيع أن يقول إن إحدى الساقين أقصر.',
     unknown: 'لا توجد إشارات كافية للحكم على التماثل في هذه الجلسة.',
   };
   const EXPLAIN = 'لو كانت إحدى الساقين أقصر فعلاً، يميل الحوض ويقصر زمن الارتكاز على الجانب الأقصر ويعوّض الجسم بميل الجذع. ونفس النمط يظهر مع مشكلة في الورك أو الركبة، أو عادة مشي، أو حذاء مختلف، أو إصابة حديثة، لذلك النتيجة تعني «يستحق قياساً» وليست تشخيصاً.';
@@ -1298,7 +1320,7 @@ export function interpret(result, { age = null } = {}) {
     caveat: 'الفيديو لا يفرّق بين اعوجاج العظم وبين التفاف يبدو من الورك أو الركبة أو من عادة مشي، ولا يعطي زاوية بالدرجات.',
   };
 
-  const asymmetry = { level, verdict: VERDICT[level], explanation: EXPLAIN, ask: level === 'marked' ? ASK : '', signals: sig, overCount, knee, foot };
+  const asymmetry = { level, verdict: VERDICT[level], explanation: EXPLAIN, ask: level === 'marked' ? ASK : '', signals: sig, overCount, knee, foot, reason: asymReason };
 
   const out = { items, asymmetry, band: norm.label, pooled: !!pooled, older: !!older, ageGiven: !!age, source: AGE_NORMS.source, url: AGE_NORMS.url };
   const get = (k) => items.find((i) => i.key === k) || {};
@@ -1962,9 +1984,19 @@ function computeMetrics(frames, ctx) {
     }
   }
 
+  /* A foot whose own arc is shallower than 6% of the subject's height was
+   * never really seen: in a side view the near leg hides the far one, its arc
+   * comes out shallow and its contacts land late. Reproduced on a synthetic
+   * walker: both feet lifting 70 px gave 0.9% asymmetry, the far foot lifting
+   * 20 px with a 15 px baseline offset gave 29%. */
+  const swingAmp = { l: pct(yl, 0.90) - pct(yl, 0.05), r: pct(yr, 0.90) - pct(yr, 0.05) };
+  const ampOK = { l: swingAmp.l >= subjectPx * 0.06, r: swingAmp.r >= subjectPx * 0.06 };
+
   const stepL = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'l'));
   const stepR = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'r'));
-  const asym = (!lowRes && isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
+  /* And a side view never splits the legs: the overlap is the whole problem,
+   * so the per-side times are withheld there whatever the arcs look like. */
+  const asym = (frontal && !lowRes && ampOK.l && ampOK.r && isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
     ? Math.abs(stepL - stepR) / ((stepL + stepR) / 2) : null;
 
   /* full body in frame: head, hips and both feet visible and inside the edges */
@@ -2038,7 +2070,7 @@ function computeMetrics(frames, ctx) {
       bodyInFrame: +inFrame.toFixed(2),
       lowRes,
       lowFps,
-      viewGuess,
+      asymView: asym !== null ? (view === 'back' ? 'back' : 'front') : null,
       calibrated: !!mPerPx,
       calibration: {
         mode: calMode,
@@ -2060,8 +2092,8 @@ function computeMetrics(frames, ctx) {
       stepLength: ok ? stepLength : null,
       trunk: ok ? trunk : null,
       asym: ok ? asym : null,
-      stepTimeL: ok && isFinite(stepL) ? stepL : null,
-      stepTimeR: ok && isFinite(stepR) ? stepR : null,
+      stepTimeL: ok && frontal && ampOK.l && isFinite(stepL) ? stepL : null,
+      stepTimeR: ok && frontal && ampOK.r && isFinite(stepR) ? stepR : null,
       stepWidth: ok ? stepWidth : null,
       sway: ok ? swayRatio : null,
       stepLengthL: ok ? stepLenL : null,
@@ -2337,7 +2369,7 @@ const I18N_C = {
   c7: ["زاوية ثنائية الأبعاد من عرض جانبي واحد؛ الهامش ±10 درجات", "A two-dimensional angle from one side view; the band is ±10 degrees"],
   c8: ["لا نرى فرقاً بين الجانبين أكبر من دقة القياس في هذه الجلسة: زمن الخطوة والخطوة نفسها متقاربان. هذا لا ينفي فرقاً صغيراً في طول الساق، لأن الفيديو لا يقيس طول الساق أصلاً.", "We see no difference between sides larger than the measurement precision in this session: step time and the step itself are close. That does not rule out a small difference in leg length, because video does not measure leg length at all."],
   c9: ["هناك فرق بسيط بين الجانبين، وهو قريب من حد دقة القياس. قد يأتي من طريقة المشي في هذه الجلسة أو من الحذاء أو من التعب، ويستحق إعادة قياس قبل أي استنتاج.", "There is a small difference between sides, close to the precision limit. It can come from how you walked in this session, from the shoes or from tiredness, and it deserves a repeat measurement before any conclusion."],
-  c10: ["الفرق بين الجانبين أكبر من دقة القياس ويتكرر في أكثر من إشارة. هذا نمط غير متماثل يستحق قياساً سريرياً. الفيديو لا يقيس طول الساق ولا يستطيع أن يقول إن إحدى الساقين أقصر.", "The difference between sides is larger than the measurement precision and repeats in more than one signal. This is an uneven pattern that deserves a clinical measurement. Video does not measure leg length and cannot say that one leg is shorter."],
+  c10: ["الفرق بين الجانبين أكبر من دقة القياس ومن الحد الذي يعتمده التطبيق. هذا نمط غير متماثل يستحق قياساً سريرياً. الفيديو لا يقيس طول الساق ولا يستطيع أن يقول إن إحدى الساقين أقصر.", "The difference between sides is larger than the measurement precision and larger than the app's own limit. This is an uneven pattern that deserves a clinical measurement. Video does not measure leg length and cannot say that one leg is shorter."],
   c11: ["لو كانت إحدى الساقين أقصر فعلاً، يميل الحوض ويقصر زمن الارتكاز على الجانب الأقصر ويعوّض الجسم بميل الجذع. ونفس النمط يظهر مع مشكلة في الورك أو الركبة، أو عادة مشي، أو حذاء مختلف، أو إصابة حديثة، لذلك النتيجة تعني «يستحق قياساً» وليست تشخيصاً.", "If one leg really were shorter, the pelvis would tilt, stance would shorten on the shorter side and the body would compensate with a trunk lean. The same pattern appears with a hip or knee problem, a walking habit, a different shoe or a recent injury, so the result means \"deserves a measurement\" and is not a diagnosis."],
   c12: ["إن كان النمط واضحاً، فاطلب تقييماً عظمياً أو علاجاً طبيعياً لقياس طول الساق سريرياً. الحشوة داخل الحذاء تُقرَّر بعد ذلك القياس، وليست خطوة أولى.", "If the pattern is clear, ask for an orthopaedic or physiotherapy assessment to measure leg length clinically. An insole is decided after that measurement, not as a first step."],
   c13: ["الفرق بين الجانبين أكبر من خطأ القياس: تمارين توازن على ساق واحدة، ومتابعة مع أخصائي علاج طبيعي قبل زيادة الحمل.", "The difference between sides is larger than the measurement error: balance work on one leg, and follow-up with a physiotherapist before increasing load."],
@@ -2552,11 +2584,67 @@ const I18N_B = {
  */
 const LANG_UI = false;   // flip to true only when every string is translated
 const LANG_KEY = 'mishi.lang';
+/* Sentence shapes with numbers in them: match on the shape, put the numbers back. */
+const I18N_PAT = [
+  ["الإيقاع {} خطوة في الدقيقة. المدى المعتاد أوسع من ذلك بكثير، والقيمة هنا بعيدة عنه، وهذا سبب لمراجعة الفيديو أو إعادة القياس لا حكم على حالتك.", "Cadence {} steps per minute. The usual range is much wider, and this value is far from it; that is a reason to check the clip or measure again, not a judgement of your condition."],
+  ["السرعة المقاسة {} م/ث. المشي المعتاد للبالغين أسرع من ذلك عادةً، والسرعة تتأثر بالمعايرة أكثر من غيرها.", "Measured speed {} m/s. Usual adult walking is faster than that, and speed is affected by calibration more than any other measure."],
+  ["زمن الخطوة يختلف بين القدمين بنسبة {}%، وهي أكبر من دقة القياس نفسها.", "Step time differs between the feet by {}%, which is larger than the measurement precision itself."],
+  ["متوسط ميل الجذع {} درجة عن الوضع الرأسي.", "Average trunk lean {} degrees from vertical."],
+  ["من {} إلى {} خطوة/دقيقة", "from {} to {} steps/min"],
+  ["من {} إلى {} م", "from {} to {} m"],
+  ["من {} إلى {} م/ث", "from {} to {} m/s"],
+  ["من {} إلى {}%", "from {} to {}%"],
+  ["حد الخطأ {}", "error limit {}"],
+  ["الحد {} بالمئة", "limit {} percent"],
+  ["مدة الفيديو: {} ث", "clip length: {} s"],
+  ["إطارات محلَّلة: {}", "frames analysed: {}"],
+  ["معدل التحليل: {} إطار/ث", "analysis rate: {} frames/s"],
+  ["حجم الشخص في الإطار: {}%", "subject size in frame: {}%"],
+  ["خطوات مكتشفة: {}", "steps detected: {}"],
+  ["المعايرة: {}", "calibration: {}"],
+  ["مسافة أرضية {} م", "ground distance {} m"],
+  ["طول الشخص {} سم", "body height {} cm"],
+  ["مسافة أرضية {} م — {}.", "ground distance {} m — {}."],
+  ["طول الشخص {} سم — {}.", "body height {} cm — {}."],
+  ["زمن الخطوة اليسرى {} ث، واليمنى {} ث.", "Left step time {} s, right {} s."],
+  ["فرق ثني الركبة بين الجانبين {} درجة، وهو داخل هامش الخطأ؛ لا يُبنى عليه شيء في هذه الجلسة.", "The knee bend differs between sides by {} degrees, inside the error band; nothing is built on it in this session."],
+  ["فرق ثني الركبة بين الجانبين {} درجة، وهو أكبر من هامش هذا القياس ({} درجات): يستحق فحصاً عند مختص، لأن الركبة التي لا تنثني بالقدر الكافي تغيّر طريقة المشي.", "The knee bend differs between sides by {} degrees, larger than this measurement's band ({} degrees): it deserves a professional examination, because a knee that does not bend enough changes how you walk."],
+  ["{} من {} — كل جهة مقطع قصير، بنفس الإعداد ونفس الحذاء.", "{} of {} — each direction is a short clip, same setup and same shoes."],
+  ["جلسة الجهات الأربع — {} من {}", "Four-view session — {} of {}"],
+  ["بعد كده: {}.", "Next: {}."],
+  ["دي آخر جهة في الجلسة؛ بعد التحليل هيظهر ملخص الجهات الأربع.", "This is the last direction in the session; after the analysis the four-view summary appears."],
+  ["{} خطوة/د", "{} steps/min"],
+  ["{}° / {}°", "{}° / {}°"],
+  ["{}°", "{}°"],
+  ["{} ث", "{} s"],
+  ["{} م/ث", "{} m/s"],
+  ["{} م", "{} m"],
+  ["{}%", "{}%"],
+  ["أعد نفس القياس بنفس الإعداد بعد أسبوعين إلى أربعة: {} هو هامش الخطأ، فأي تغيير أصغر منه لا يُعتد به.", "Repeat the same measurement with the same setup in two to four weeks: {} is the error band, so any smaller change does not count."],
+  ["لا تنتظر إن ظهر أي من هذه: {}", "Do not wait if any of these appears: {}"],
+];
+
 const S = Object.assign({}, I18N_A, I18N_B, I18N_C, I18N_D, I18N_E);
 let LANG = 'ar';
 if (LANG_UI) { try { const saved = localStorage.getItem(LANG_KEY); if (saved === 'ar' || saved === 'en') LANG = saved; } catch (e) {} }
 const AR2EN = {};
 for (const k in S) if (S[k][0] && S[k][1]) AR2EN[S[k][0]] = S[k][1];
+
+/* Numbers change, the sentence around them does not. Both sides are reduced to
+ * the same shape with every number replaced by a marker, so "من 92 إلى 130"
+ * and "من 80 إلى 120" hit one entry. */
+const NUM_MARK = '\u0001';
+const shape = (str) => str.replace(/[0-9][0-9.,]*/g, NUM_MARK);
+const PATS = I18N_PAT.map(([ar, en]) => ({ ar, en, key: shape(ar) }));
+const PAT_BY_KEY = {};
+for (const p of PATS) PAT_BY_KEY[p.key] = p;
+function trShape(str) {
+  const p = PAT_BY_KEY[shape(str)];
+  if (!p) return null;
+  const nums = str.match(/[0-9][0-9.,]*/g) || [];
+  let i = 0;
+  return p.en.replace(/\{\}/g, () => (i < nums.length ? nums[i++] : ''));
+}
 
 function t(id, vars) {
   const row = S[id];
@@ -2573,10 +2661,11 @@ function trText(node) {
   const raw = node.__ar;
   const key = raw.trim();
   if (!key) return;
-  if (LANG === 'en' && AR2EN[key]) {
+  if (LANG === 'en') {
     const lead = raw.match(/^\s*/)[0];
     const trail = raw.match(/\s*$/)[0];
-    node.nodeValue = lead + AR2EN[key] + trail;
+    const hit = AR2EN[key] || trShape(key);
+    node.nodeValue = hit ? lead + hit + trail : raw;
   } else {
     node.nodeValue = raw;
   }
@@ -2996,6 +3085,7 @@ function sessionRecord(r) {
 
 function sessionSummary() {
   const ss = state.session;
+  (ss.results || []).forEach((x) => { if (x) normalizeAsym(x); });
   const cell = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v)) ? '—' : v.toFixed(d);
   const rows = ss.plan.map((p, i) => {
     const x = ss.results[i];
@@ -3005,23 +3095,24 @@ function sessionSummary() {
       <td>${cell(m.asym === null || m.asym === undefined ? null : m.asym * 100)}</td><td>${cell(m.trunk)}</td>
       <td>${cell(m.shoulder)}</td><td>${cell(m.obliquity)}</td></tr>`;
   }).join('');
-  const sideIdx = ss.plan.map((p, i) => (p.view === 'side' ? i : -1)).filter((i) => i >= 0);
-  const sides = sideIdx.map((i) => ss.results[i]).filter((x) => x && x.ok && x.metrics && x.metrics.stepTimeL !== null && x.metrics.stepTimeR !== null);
+  const frontIdx = ss.plan.map((p, i) => (p.view === 'front' || p.view === 'back' ? i : -1)).filter((i) => i >= 0);
+  const fronts = frontIdx.map((i) => ss.results[i]).filter((x) => x && x.ok && x.metrics && x.metrics.stepTimeL !== null && x.metrics.stepTimeR !== null);
   let mirror = '';
-  if (sides.length === 2) {
-    const d = sides.map((x) => x.metrics.stepTimeL - x.metrics.stepTimeR);
+  if (fronts.length === 2) {
+    const d = fronts.map((x) => x.metrics.stepTimeL - x.metrics.stepTimeR);
     if (Math.sign(d[0]) !== Math.sign(d[1]) && Math.abs(d[0]) > 0.02 && Math.abs(d[1]) > 0.02) {
-      mirror = '<p class="hint" style="color:#8a3d12">اتجاه الفرق بين الجانبين اختلف بين اللقطتين الجانبيتين. غالباً ده انعكاس مرايا في الكاميرا أو اختلاف زاوية: راجع أن اليمين والشمال مش متبدلين، وأعد اللقطة لو مش متأكد.</p>';
+      mirror = '<p class="hint" style="color:#8a3d12">اتجاه الفرق بين الجانبين اختلف بين اللقطة الأمامية واللقطة الخلفية. غالباً ده انعكاس مرايا في الكاميرا أو اختلاف زاوية: راجع أن اليمين والشمال مش متبدلين، وأعد اللقطة لو مش متأكد.</p>';
     } else {
-      mirror = '<p class="hint">اتجاه الفرق بين الجانبين متسق بين اللقطتين الجانبيتين، وده يشير إن اليمين والشمال مش متبدلين.</p>';
+      mirror = '<p class="hint">اتجاه الفرق بين الجانبين متسق بين اللقطة الأمامية واللقطة الخلفية، وده يشير إن اليمين والشمال مش متبدلين.</p>';
     }
   }
   return `<div style="margin-top:12px">
     <h3 style="margin-bottom:4px">ملخص الجهات الأربع</h3>
     <table class="session-table">
-      <thead><tr><th>الجهة</th><th>الإيقاع</th><th>يسار ث</th><th>يمين ث</th><th>فرق %</th><th>جذع °</th><th>كتف °</th><th>حوض °</th></tr></thead>
+      <thead><tr><th>الجهة</th><th>الإيقاع</th><th>يسار ث</th><th>يمين ث</th><th>فرق %<br><span style="font-weight:400">من الأمام/الخلف</span></th><th>جذع °</th><th>كتف °</th><th>حوض °</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    <p class="hint">أزمنة القدمين والفرق بين الجانبين تُقاس من اللقطة الأمامية والخلفية فقط: في العرض الجانبي الساق القريبة تحجب البعيدة. اللقطتان الجانبيتان تعطيان الإيقاع وزمن الخطوة والجذع والركبة.</p>
     ${mirror}
     <p class="hint">أعد نفس الجلسة بعد 4 أسابيع، في نفس المكان وبنفس الحذاء. المقارنة بين جلستين لك هي القيمة الحقيقية، وليس رقماً واحداً.</p>
   </div>`;
@@ -3941,8 +4032,8 @@ function indicators(m, view) {
   if (m.speed !== null && m.speed < 0.6) {
     out.push({ title: 'السرعة أقل من مدى فئتك', body: `السرعة المقاسة ${fmt(m.speed, 2)} م/ث. المشي المعتاد للبالغين أسرع من ذلك عادةً، والسرعة تتأثر بالمعايرة أكثر من غيرها.` });
   }
-  if (m.asym !== null && m.asym > 0.10) {
-    out.push({ title: 'فرق ملحوظ بين الجانبين', body: `زمن الخطوة يختلف بين القدمين بنسبة ${Math.round(m.asym * 100)}%، وهي أكبر من دقة القياس نفسها.` });
+  if (asymLevel(m.asym) === 'marked') {
+    out.push({ title: ASYM_TEXT.marked, body: `زمن الخطوة يختلف بين القدمين بنسبة ${Math.round(m.asym * 100)}%، وهي أكبر من دقة القياس نفسها.` });
   }
   if (m.trunk !== null && m.trunk > 15) {
     out.push({ title: 'ميل الجذع أكبر من المعتاد', body: `متوسط ميل الجذع ${fmt(m.trunk, 0)} درجة عن الوضع الرأسي.` });
@@ -3982,9 +4073,14 @@ function pickEvidenceCandidates(r) {
     const stance = ankY[i] >= ground - 0.025;
     out.push({ i, t: F[i].t, lm, minVis, visMean, inside, motion, stance, full: inside && minVis >= 0.5 });
   }
-  const full = out.filter((c) => c.full);
+  const Tend = F[F.length - 1].t || 1;
+  const full = out.filter((c) => c.full && c.t > Tend * 0.08 && c.t < Tend * 0.92);
   if (!full.length) return { ok: false, reason: 'no-clean-frame' };
-  const score = (c) => 0.40 * c.visMean + 0.30 * (1 - Math.min(1, c.motion / 0.02)) + 0.20 * (c.stance ? 1 : 0) + 0.10 * c.minVis;
+  /* A still from the first frame shows a person standing still: the least
+   * informative moment in the clip. Prefer mid-stance near the middle. */
+  const T = F[F.length - 1].t || 1;
+  const middle = (c) => 1 - Math.min(1, Math.abs(c.t - T / 2) / (T / 2));
+  const score = (c) => 0.30 * c.visMean + 0.18 * (1 - Math.min(1, c.motion / 0.02)) + 0.28 * (c.stance ? 1 : 0) + 0.08 * c.minVis + 0.16 * middle(c);
   full.forEach((c) => { c.score = score(c); });
   full.sort((a, b) => b.score - a.score);
   return { ok: true, list: full };
@@ -4174,7 +4270,22 @@ async function refreshEvidence(r, idx) {
   renderResults(r);
 }
 
+/* No screen and no report may show a per-side number from a side clip, even
+ * from a result stored before the engine stopped computing one. */
+function normalizeAsym(r) {
+  if (!r || !r.metrics) return r;
+  const frontal = r.view === 'front' || r.view === 'back';
+  if (!frontal) {
+    r.metrics.asym = null;
+    r.metrics.stepTimeL = null;
+    r.metrics.stepTimeR = null;
+    if (r.meta) r.meta.asymView = null;
+  }
+  return r;
+}
+
 function renderResults(r) {
+  normalizeAsym(r);
   const m = r.metrics;
   const b = r.bands;
   const parts = [];
@@ -4218,8 +4329,8 @@ function renderResults(r) {
       ${metricCard('الإيقاع', m.cadence, 'خطوة/دقيقة', b.cadence, 0)}
       ${metricCard('زمن الخطوة', m.stepTime, 'ث', b.stepTime, 2)}
       ${metricCard('زمن الدورة', m.strideTime, 'ث', b.strideTime, 2)}
-      ${metricCard('زمن الارتكاز', m.stanceTime, 'ث', b.stanceTime, 2, 'غير متاح: القدم لم تكن واضحة بما يكفي')}
-      ${metricCard('زمن التأرجح', m.swingTime, 'ث', b.swingTime, 2, 'غير متاح: القدم لم تكن واضحة بما يكفي')}
+      ${metricCard('زمن الارتكاز', m.stanceTime, 'ث', b.stanceTime, 2, r.meta.lowFps ? 'غير متاح: معدل الإطارات أقل من 25' : 'غير متاح: القدم لم تكن واضحة بما يكفي')}
+      ${metricCard('زمن التأرجح', m.swingTime, 'ث', b.swingTime, 2, r.meta.lowFps ? 'غير متاح: معدل الإطارات أقل من 25' : 'غير متاح: القدم لم تكن واضحة بما يكفي')}
       ${metricCard('سرعة المشي', m.speed, 'م/ث', b.speed, 2, 'غير متاح: يحتاج معايرة مقبولة ومشياً جانبياً أمام الكاميرا')}
       ${metricCard('طول الخطوة', m.stepLength, 'م', b.stepLength, 2, 'غير متاح: يحتاج معايرة مقبولة')}
       ${metricCard('ميل الجذع', m.trunk, '°', b.trunk, 0, 'من العرض الجانبي فقط')}
@@ -4271,7 +4382,8 @@ function renderResults(r) {
           <div class="s">${x.over ? '<span class="chip warn">فوق الحد</span>' : '<span class="chip ok">داخل الحد</span>'}</div>
         </div>`).join('')}
       </div>
-      <p class="hint" style="margin:8px 0 0">${interp.asymmetry.explanation}</p>
+      <p class="hint" style="margin:8px 0 0">${interp.asymmetry.reason || interp.asymmetry.explanation}</p>
+      ${m.asym !== null && m.asym !== undefined ? `<p class="hint" style="margin:6px 0 0">الرقم من العرض ${r.meta.asymView === 'back' ? 'الخلفي' : 'الأمامي'}؛ العرض الجانبي لا يصلح لهذا القياس.</p>` : ''}
       ${interp.asymmetry.knee.lines.length ? `<div style="margin-top:10px"><b>وضع الركبة (من الأمام)</b>${interp.asymmetry.knee.lines.map((x) => `<p style="margin:6px 0 0">${x.text}</p>`).join('')}<p class="hint" style="margin:6px 0 0">${interp.asymmetry.knee.caveat}</p></div>` : ''}
       ${interp.asymmetry.knee.reason ? `<p class="hint" style="margin:8px 0 0">${interp.asymmetry.knee.reason}</p>` : ''}
       ${interp.asymmetry.foot.lines.length ? `<div style="margin-top:10px"><b>اتجاه القدم (من الأمام)</b>${interp.asymmetry.foot.lines.map((x) => `<p style="margin:6px 0 0">${x.text}</p>`).join('')}<p class="hint" style="margin:6px 0 0">${interp.asymmetry.foot.caveat}</p></div>` : ''}
@@ -4328,14 +4440,6 @@ function renderResults(r) {
       <button class="btn ghost" id="guideFromResults">دليل التصوير</button>
     </div>`);
 
-    if (r.meta && r.meta.viewGuess && r.meta.viewGuess !== r.view) {
-      const nameOf = { side: 'جانبي', front: 'أمامي', back: 'خلفي' };
-      parts.push(`<div class="card soft">
-        <h3>راجع اتجاه التصوير</h3>
-        <p style="margin:0 0 6px">هذا المقطع يبدو مصوَّراً من اتجاه <b>${nameOf[r.meta.viewGuess] || r.meta.viewGuess}</b>، وأنت اخترت <b>${nameOf[r.view] || r.view}</b>.</p>
-        <p class="hint" style="margin:0">حللناه على أنه ${nameOf[r.view] || r.view} زي ما اخترت. لو الأرقام مش منطقية، أعد التحليل بالاتجاه الصحيح من شاشة «تحليل فيديو آخر».</p>
-      </div>`);
-    }
     parts.push(`<p class="fine">هذه قراءة آلية لقواعد ثابتة داخل التطبيق، وليست تشخيصاً ولا خطة علاج. الأرقام تقديرية من فيديو هاتف واحد.</p>`);
 
     const ind = indicators(m, r.view);
@@ -4351,7 +4455,7 @@ function renderResults(r) {
     }
 
     if (m.asym !== null) {
-      const level = m.asym < 0.05 ? 'لا فرق واضح بين الجانبين' : (m.asym <= 0.10 ? 'فرق بسيط بين الجانبين' : 'فرق ملحوظ بين الجانبين');
+      const level = ASYM_TEXT[asymLevel(m.asym)];
       parts.push(`<div class="card"><h3>الفرق بين الجانبين</h3>
         <p style="margin:0 0 6px">${level}. زمن الخطوة اليسرى ${fmt(m.stepTimeL, 2)} ث، واليمنى ${fmt(m.stepTimeR, 2)} ث.</p>
         <p class="hint" style="margin:0 0 6px">زمن الخطوة = الزمن من ملامسة قدم للأرض إلى ملامسة القدم الأخرى.</p>
@@ -4495,7 +4599,7 @@ function reportRows(r) {
   push('ميل الحوض', fmtv(m.obliquity, 0, 'درجة', b.obliquity));
   if (m.kneeFlex && m.kneeFlex.l !== null && m.kneeFlex.l !== undefined) push('أكبر ثني للركبة اليسرى', fmtv(m.kneeFlex.l, 0, 'درجة', b.kneeFlex));
   if (m.kneeFlex && m.kneeFlex.r !== null && m.kneeFlex.r !== undefined) push('أكبر ثني للركبة اليمنى', fmtv(m.kneeFlex.r, 0, 'درجة', b.kneeFlex));
-  if (m.asym !== null && m.asym !== undefined) push('الفرق بين الجانبين', `${Math.round(m.asym * 100)}%`);
+  if (m.asym !== null && m.asym !== undefined) push(`الفرق بين الجانبين (من العرض ${r.meta.asymView === 'back' ? 'الخلفي' : 'الأمامي'})`, `${Math.round(m.asym * 100)}% — ${ASYM_TEXT[asymLevel(m.asym)]}`);
   if (m.stepWidth !== null && m.stepWidth !== undefined) push('عرض قاعدة المشي (نسبي)', `${m.stepWidth.toFixed(2)} × عرض الحوض`);
   if (m.sway !== null && m.sway !== undefined) push('التأرجح الجانبي (نسبي)', `${m.sway.toFixed(2)} × عرض الحوض`);
   return rows;
@@ -4515,7 +4619,22 @@ function rrPath(g, x, y, w, h, r) {
   g.closePath();
 }
 
+/* canvas has no wrapping: a long line simply runs off the edge */
+function wrapLines(g, text, maxW) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const out = [];
+  let line = '';
+  for (const w of words) {
+    const next = line ? line + ' ' + w : w;
+    if (g.measureText(next).width <= maxW || !line) line = next;
+    else { out.push(line); line = w; }
+  }
+  if (line) out.push(line);
+  return out;
+}
+
 function makeReportCanvas(r) {
+  normalizeAsym(r);
   const W = 1080;
   const pad = 64;
   const rows = reportRows(r);
@@ -4550,10 +4669,11 @@ function makeReportCanvas(r) {
   const ev = state.evidence && state.evidence.ok && state.evidence.imgClean && state.evidence.imgSkel
     && state.evidence.imgClean.complete && state.evidence.imgSkel.complete ? state.evidence : null;
   const evBlock = ev ? Math.round(((W - 2 * pad - 26) / 2) * 1.25) + 150 : 0;
-  const H = 300 + 130 + (rows.length + extra.length) * 86 + 90 + cond.length * 52 + 80 + caveats.length * 52 + 260 + evBlock;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const g = c.getContext('2d');
+  /* The sheet is sized from what was actually drawn: a guessed height either
+   * clipped the footer or left half a page of white below it. */
+  let paintBottom = 0;
+  const paint = (g) => {
+  const H = g.canvas.height;
   g.fillStyle = '#fbfaf7'; g.fillRect(0, 0, W, H);
   g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'alphabetic';
   const R = W - pad;
@@ -4615,12 +4735,27 @@ function makeReportCanvas(r) {
     g.textAlign = 'right';
     y += ph + 74;
     g.fillStyle = '#6b6a63'; g.font = `400 25px ${FONT_STACK}`;
-    g.fillText(ev.why, R, y);
-    y += 40;
+    for (const line of wrapLines(g, ev.why, W - 2 * pad)) {
+      g.fillText(line, R, y);
+      y += 34;
+    }
+    y += 6;
   }
   y += 26;
   g.fillStyle = '#8a8577'; g.font = `400 26px ${FONT_STACK}`;
-  g.fillText('لا شيء يُرفع تلقائياً، والفيديو نفسه لم يترك الجهاز. أي صورة تُصدَّر تروح للمكان اللي تتبعتله.', R, y);
+  for (const line of wrapLines(g, 'لا شيء يُرفع تلقائياً، والفيديو نفسه لم يترك الجهاز. أي صورة تُصدَّر تروح للمكان اللي تتبعتله.', W - 2 * pad)) {
+    g.fillText(line, R, y);
+    y += 34;
+  }
+  paintBottom = y;
+  };
+  const probe = document.createElement('canvas');
+  probe.width = W; probe.height = 9000;
+  paint(probe.getContext('2d'));
+  const H = Math.max(900, Math.ceil(paintBottom) + 40);
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  paint(c.getContext('2d'));
   return c;
 }
 
@@ -5354,7 +5489,7 @@ if (params.get('demo') === '1') {
   document.documentElement.dataset.demo = '1';
 }
 applyLang(LANG);
-window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret, applyLang, t, ar2en: AR2EN, S, translateDom, get lang() { return LANG; } };
+window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret, applyLang, computeMetrics, buildEvidence, t, ar2en: AR2EN, S, translateDom, get lang() { return LANG; } };
 
 </script>
 </body>
