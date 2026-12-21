@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-oSlSHlsU5apdhbDTPERpMSPRpwY/YgY7lpKbqj1bqFg=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-S61p/hNp+2odA6CKshE+PMscnLhpQolS+PvqXIAqFms=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -254,7 +254,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
 <header class="topbar" id="topbar">
   <button class="icon-btn" id="backBtn" aria-label="رجوع" hidden>›</button>
   <div class="brand">مِشية</div>
-  <button class="icon-btn" id="langBtn" aria-label="Language / اللغة">EN</button>
+  <button class="icon-btn" id="langBtn" aria-label="Language / اللغة" hidden>EN</button>
   <div class="net" id="netBadge" hidden>بدون إنترنت</div>
 </header>
 
@@ -2247,6 +2247,7 @@ const I18N_B = {};
  * t('id') and the static markup is translated by walking its text nodes with
  * the same table, so one list feeds both and nothing can drift.
  */
+const LANG_UI = false;   // flip to true only when every string is translated
 const LANG_KEY = 'mishi.lang';
 const S = Object.assign({}, I18N_A, I18N_B);
 let LANG = 'ar';
@@ -2301,6 +2302,7 @@ function applyLang(next) {
   document.documentElement.lang = LANG;
   document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
   $('langBtn').textContent = LANG === 'ar' ? 'EN' : 'ع';
+  $('langBtn').hidden = !LANG_UI;
   translateDom(document.body);
   if (current === 'results' && state.lastResult) renderResults(state.lastResult);
   if (current === 'history') renderHistory();
