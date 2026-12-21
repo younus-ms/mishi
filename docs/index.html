@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-S61p/hNp+2odA6CKshE+PMscnLhpQolS+PvqXIAqFms=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-clNvy4AwcNiohWVNdBbR5ncd3iplscOVXnXhKsI6W7k=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -814,13 +814,13 @@ export async function precheck({ video, onProgress = () => {} }) {
    * gives a shift near zero however much the person moves inside the frame,
    * and a camera that moves gives a shift that repeats in the same direction.
    */
-  const bestShift = (a, b, max = 6) => {
+  const bestShift = (a, b, max = 10) => {
     let best = { d: Infinity, dx: 0, dy: 0 };
     for (let dy = -max; dy <= max; dy++) {
       for (let dx = -max; dx <= max; dx++) {
         let sum = 0, n = 0;
-        for (let y = max; y < H - max; y += 3) {
-          for (let x = max; x < W - max; x += 3) {
+        for (let y = max; y < H - max; y += 4) {
+          for (let x = max; x < W - max; x += 4) {
             sum += Math.abs(a[y * W + x] - b[(y + dy) * W + (x + dx)]);
             n++;
           }
@@ -842,14 +842,9 @@ export async function precheck({ video, onProgress = () => {} }) {
   }
   const shiftPx = shifts.map((x) => x.px);
   const unsteady = median(shiftPx);
-  const moved = shiftPx.filter((v) => v > 2).length;
-  const sameWay = (() => {
-    const dir = shifts.filter((x) => x.px > 2);
-    if (dir.length < 4) return false;
-    const sx = dir.filter((x) => Math.sign(x.dx) === Math.sign(dir[0].dx) && x.dx !== 0).length;
-    const sy = dir.filter((x) => Math.sign(x.dy) === Math.sign(dir[0].dy) && x.dy !== 0).length;
-    return sx >= dir.length * 0.6 || sy >= dir.length * 0.6;
-  })();
+  const movedShare = shiftPx.filter((v) => v >= 1.5).length / Math.max(1, shiftPx.length);
+  const shiftMean = shiftPx.reduce((a, b) => a + b, 0) / Math.max(1, shiftPx.length);
+  const shiftSd = Math.sqrt(shiftPx.reduce((a, b) => a + (b - shiftMean) * (b - shiftMean), 0) / Math.max(1, shiftPx.length));
 
   const issues = [];
   if (luma < 45 || darkFrac > 0.5) issues.push('dark');
@@ -857,7 +852,11 @@ export async function precheck({ video, onProgress = () => {} }) {
   if (sharp < 12) issues.push('blur');
   /* a real moving camera drifts the whole frame repeatedly in one direction;
    * one or two large shifts are a person walking past, not a moving phone */
-  if (unsteady > 2 && moved >= shiftPx.length * 0.6 && sameWay) issues.push('unsteady');
+  /* A phone that is carried drifts a little on almost every pair; one that is
+   * shaken oscillates, which shows up as a large spread rather than a median.
+   * Both count, and a walking subject contributes neither, because the whole
+   * frame does not move when only the person does. */
+  if (unsteady >= 1.5 || movedShare >= 0.5 || shiftSd >= 2.5) issues.push('unsteady');
 
   return {
     ok: issues.length === 0,
@@ -945,6 +944,7 @@ export async function analyze({ video, view, heightCm, calibration = null, maxDu
   const perFrameMs = Math.round(costSum / Math.max(1, processed));
   if (perFrameMs > 400 && model.__delegate === 'GPU' && !ctxRetried) {
     ctxRetried = true;
+    onStage('cpu-fallback');
     landmarker = null;
     window.GAIT_DELEGATE = 'CPU';
     return analyze({ video, view, heightCm, calibration, maxDuration, onProgress, onStage });
@@ -1353,8 +1353,9 @@ export function interpret(result, { age = null } = {}) {
     followup.push('ميل الكتفين أو الحوض يحتاج إعادة تصوير من نفس الجهة بنفس الإعداد؛ الاتجاه الذي يتكرر هو المهم، وليس الرقم وحده.');
   }
   const kf = m.kneeFlex;
+  const kfBand = (result.bands && result.bands.kneeFlex) || 10;
   if (kf && kf.diff !== null && kf.diff !== undefined) {
-    if (kf.diff > 10) {
+    if (kf.diff > kfBand) {
       medical.push(`فرق ثني الركبة بين الجانبين ${Math.round(kf.diff)} درجة، وهو أكبر من هامش هذا القياس (10 درجات): يستحق فحصاً عند مختص، لأن الركبة التي لا تنثني بالقدر الكافي تغيّر طريقة المشي.`);
     } else {
       followup.push(`فرق ثني الركبة بين الجانبين ${Math.round(kf.diff)} درجة، وهو داخل هامش الخطأ؛ لا يُبنى عليه شيء في هذه الجلسة.`);
@@ -1621,6 +1622,10 @@ function computeMetrics(frames, ctx) {
   const yl = smooth(fillNaN(series.l.ys), 2);
   const yr = smooth(fillNaN(series.r.ys), 2);
   const liftThr = Math.max(3, subjectPx * 0.02);
+  /* Below this the feet are a handful of pixels and the fine measures are noise
+   * dressed as findings. */
+  const lowRes = !(subjectPx >= 120);
+  const lowFps = targetFps < 25;
   const { on, events } = contacts(frames, yl, yr, liftThr);
 
   const strikes = [...events.l.filter((e) => e.type === 'strike').map((e) => ({ ...e, side: 'l' })),
@@ -1658,10 +1663,14 @@ function computeMetrics(frames, ctx) {
 
   const meanStep = mean(stepTimes);
   const cadence = 60 / meanStep;
-  const stride = mean([...strideBy.l, ...strideBy.r]);
+  const strideRaw = mean([...strideBy.l, ...strideBy.r]);
+  /* A stride is two steps. Anything outside that is a tracking artefact, and
+   * printing it would contradict the step time on the same screen. */
+  const stride = (isFinite(strideRaw) && isFinite(meanStep) && meanStep > 0
+    && strideRaw > meanStep * 1.5 && strideRaw < meanStep * 2.6) ? strideRaw : NaN;
   const stanceRaw = mean([...stanceBy.l, ...stanceBy.r]);
   const stanceFrac = (isFinite(stanceRaw) && isFinite(stride) && stride > 0) ? stanceRaw / stride : NaN;
-  const stance = (stanceFrac > 0.45 && stanceFrac < 0.78) ? stanceRaw : null;
+  const stance = (stanceFrac > 0.45 && stanceFrac < 0.78 && !lowFps) ? stanceRaw : null;
 
   /* ---- calibration: pixels to metres, or an honest refusal to convert ---- */
   const cal = ctx.calibration || { mode: 'none' };
@@ -1925,6 +1934,8 @@ function computeMetrics(frames, ctx) {
   let kneeFlexReason = null;
   if (view !== 'side') {
     kneeFlexReason = 'not-side';
+  } else if (lowRes) {
+    kneeFlexReason = 'low-res';
   } else {
     const per = { l: [], r: [] };
     for (const f of frames) {
@@ -1942,7 +1953,7 @@ function computeMetrics(frames, ctx) {
         if (flex > -15 && flex < 150) per[side].push(flex);
       }
     }
-    const peak = (arr) => (arr.length >= 8 ? pct(arr, 0.95) : null);
+    const peak = (arr) => (arr.length >= 8 && !lowRes ? pct(arr, 0.95) : null);
     const pl = peak(per.l), pr = peak(per.r);
     if (pl !== null && pr !== null && (pl >= 10 || pr >= 10)) {
       kneeFlex = { l: pl, r: pr, diff: (pl !== null && pr !== null) ? Math.abs(pl - pr) : null, frames: per.l.length + per.r.length };
@@ -1953,7 +1964,7 @@ function computeMetrics(frames, ctx) {
 
   const stepL = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'l'));
   const stepR = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'r'));
-  const asym = (isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
+  const asym = (!lowRes && isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
     ? Math.abs(stepL - stepR) / ((stepL + stepR) / 2) : null;
 
   /* full body in frame: head, hips and both feet visible and inside the edges */
@@ -1998,16 +2009,19 @@ function computeMetrics(frames, ctx) {
   const headFrames = frames.filter((f) => f.p.nose && f.p.nose.v > 0.35).length / Math.max(1, frames.length);
 
   const problems = [];
-  if (seq.length < 6) problems.push('steps');
+  /* Four steps and three and a half seconds of walking: a count that does not
+   * swing with the sampler's frame rate, which used to flip the same clip
+   * between pass and refusal. The direction is a warning on the results screen,
+   * never a refusal: a foreshortened front view can look like a side view. */
+  if (seq.length < 4) problems.push('steps');
   if (headFrames < 0.5) problems.push('head-hidden');
-  if (viewGuess && viewGuess !== view) problems.push('wrong-view-' + viewGuess);
   if (frameCount > 10 && extraPeople > frameCount * 0.2) problems.push('two-people');
   if (inFrame < 0.85) problems.push('body-out');
   if (subjectPx > H * 0.95) problems.push('too-close');
   if (isFinite(subjectPx) && !(subjectPx > H * 0.18)) problems.push('too-small');
   if (visOK < 0.5) problems.push('feet-hidden');
   if (targetFps < 10) problems.push('slow-device');
-  if (duration < 3) problems.push('too-short');
+  if (duration < 3.5) problems.push('too-short');
   const ok = problems.length === 0;
 
   return {
@@ -2022,6 +2036,9 @@ function computeMetrics(frames, ctx) {
       subjectPctOfFrame: isFinite(subjectPx) ? Math.round((subjectPx / H) * 100) : null,
       steps: seq.length,
       bodyInFrame: +inFrame.toFixed(2),
+      lowRes,
+      lowFps,
+      viewGuess,
       calibrated: !!mPerPx,
       calibration: {
         mode: calMode,
@@ -2077,10 +2094,10 @@ function computeMetrics(frames, ctx) {
       speed: speed ? Math.max(0.06, speed * 0.08) : null,
       stepLength: stepLength ? stepLength * 0.10 : null,
       trunk: 2.0,
-      asym: 0.05,
+      asym: lowRes ? 0.08 : 0.05,
       shoulder: 5.0,
       obliquity: 5.0,
-      kneeFlex: 10.0,
+      kneeFlex: lowRes ? 15.0 : 10.0,
     },
   };
 }
@@ -2240,7 +2257,293 @@ const I18N_A = {
   s143: ["الأرقام للمقارنة مع قياس سابق لنفس الشخص أكثر منها قيماً مطلقة.", "The numbers are more useful for comparison with a previous measurement of the same person than as absolute values."],
   s144: ["التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يغني عن تقييم مختص.", "The app is an information tool, not a medical device, and does not replace a professional's assessment."],
 };
-const I18N_B = {};
+const I18N_E = {
+  e1: ["زمن الدورة", "Stride time"],
+  e2: ["زمن الارتكاز", "Stance time"],
+  e3: ["زمن التأرجح", "Swing time"],
+  e4: ["سرعة المشي", "Walking speed"],
+  e5: ["م/ث", "m/s"],
+  e6: ["م", "m"],
+  e7: ["درجة", "degrees"],
+  e8: ["إعادة المشاهدة مع الهيكل والأرقام", "Replay with the skeleton and numbers"],
+  e9: ["تحليل فيديو آخر", "Analyse another video"],
+  e10: ["إنشاء تقرير صورة (PNG)", "Create an image report (PNG)"],
+  e11: ["إنشاء مقطع فيديو للتحليل", "Create a video clip of the analysis"],
+  e12: ["نسخ ملخص الأرقام", "Copy the numbers summary"],
+  e13: ["الرفع التلقائي إلى درايف", "Automatic upload to Drive"],
+  e14: ["غير مفعّل بعد", "not enabled yet"],
+  e15: ["تشغيل الرفع (قيد التجهيز)", "Turn upload on (in preparation)"],
+  e16: ["اختياري: يحفظ التاريخ والأرقام الأساسية داخل هذا المتصفح فقط، بلا حساب وبلا إرسال. تقدر تحذفه كله من زر واحد.", "Optional: it saves the date and the basic numbers inside this browser only, with no account and no sending. You can delete it all with one button."],
+  e17: ["هذا الزر لا يعمل الآن. الرفع يحتاج إذن حسابك من جوجل مرة واحدة، ولم يُجهَّز بعد. حتى ذلك الحين: صدّر الصورتين أو التقرير وارفعهما بنفسك.", "This button does not work yet. Upload needs a one-time permission from your Google account and is not set up. Until then: export the two images or the report and upload them yourself."],
+  e18: ["عند تشغيله سيكون السطر: «لا شيء يُرفع إلا لو شغّلت الرفع بنفسك، والفيديو نفسه لا يترك الجهاز أبداً.»", "When it is on, the line will read: \"Nothing is uploaded unless you turn upload on yourself, and the video itself never leaves the device.\""],
+  e19: ["هذه قراءة آلية لقواعد ثابتة داخل التطبيق، وليست تشخيصاً ولا خطة علاج. الأرقام تقديرية من فيديو هاتف واحد.", "This is an automatic reading of fixed rules inside the app, not a diagnosis and not a treatment plan. The numbers are estimates from one phone video."],
+  e20: ["هذا فيديو جانبي: ميل الكتفين والحوض وعرض قاعدة المشي والتأرجح الجانبي غير متاحة، وحكم التماثل يبقى ناقصاً حتى تصوّر من الأمام أو من الخلف.", "This is a side clip: shoulder and pelvis level, step width and lateral sway are not available, and the symmetry read stays incomplete until you film from the front or from behind."],
+  e21: ["هذا فيديو أمامي: زمن الارتكاز وطول الخطوة والسرعة وثني الركبة غير متاحة، لأنها تحتاج عرضاً جانبياً.", "This is a front clip: stance time, step length, speed and knee bend are not available because they need a side view."],
+  e22: ["هذا فيديو من الخلف: زمن الارتكاز وطول الخطوة والسرعة وثني الركبة غير متاحة، لأنها تحتاج عرضاً جانبياً.", "This is a back clip: stance time, step length, speed and knee bend are not available because they need a side view."],
+  e23: ["حدود الارتكاز والميل والتماثل مذكورة مع كل بند في التقرير؛ بعضها من دراسة، وبعضها هامش اختاره التطبيق ومكتوب كذلك.", "The stance, lean and symmetry limits are stated with each row in the report; some come from a study and some are a margin the app chose, and they say so."],
+};
+const I18N_D = {
+  d1: ["الموافقة قبل التصوير", "Consent before filming"],
+  d2: ["أؤكد أن الشخص الذي سأصوّره هو أنا، أو أن عندي موافقته على التصوير وعلى إرسال الفيديو أو مشاركته.", "I confirm that the person I am filming is me, or that I have their consent to film them and to send or share the video."],
+  d3: ["لازم تأكيد هذا قبل أي تصوير. الفيديو لا يترك الجهاز، لكن مشاركته بعد كده مسؤوليتك.", "This has to be confirmed before any filming. The video does not leave the device, but sharing it afterwards is your responsibility."],
+  d4: ["أي درجة تماثل أو نسبة دقيقة (يُعرض الفرق التقديري بين الجانبين فقط)، أو درجة خطر سقوط، أو تشخيص.", "Any symmetry score or exact percentage (only an estimated difference between sides is shown), a fall-risk score, or a diagnosis."],
+  d5: ["الهيكل والأرقام مرتبطة بلحظتها في الفيديو. الإيقاع وزمن الخطوة في الشريط محسوبان من آخر ست خطوات، فهما يقرّبان من أرقام الملخص ولا يساويانها بالضرورة. الأرقام التي تظهر بلا وحدة سببها أن الفيديو غير معاير.", "The skeleton and the numbers are tied to their moment in the video. The cadence and step time in the strip are computed from the last six steps, so they approach the summary figures without necessarily matching them. A number with no unit means the video was not calibrated."],
+  d6: ["إعادة المشاهدة", "Replay"],
+  d7: ["الخطوة —", "Step —"],
+  d8: ["تم القياس", "Measured"],
+  d9: ["الأرقام أدناه تقديرية من فيديو واحد، وهامش الخطأ مذكور مع كل رقم. لا توجد درجة عامة للمشية، لأن الدراسات لا تدعم درجة واحدة.", "The numbers below are estimates from one video, with the error band beside each one. There is no overall gait score, because the studies do not support a single score."],
+  d10: ["لم نُصدر أرقاماً لهذا الفيديو", "No numbers were produced for this video"],
+  d11: ["هذا رفض مقصود: رقم خاطئ أسوأ من لا رقم. أعد التصوير مع الالتزام بإعداد الكاميرا.", "This is a deliberate refusal: a wrong number is worse than no number. Film again following the camera setup."],
+  d12: ["توقفنا قبل التحليل لأن الفيديو نفسه لا يسمح بقياس موثوق، ولن نعرض أرقاماً من فيديو كهذا.", "We stopped before analysis because the video itself does not allow a reliable measurement, and we will not show numbers from a clip like this."],
+  d13: ["مؤشر يستحق عرضاً على مختص", "A signal worth showing to a professional"],
+  d14: ["هذه إشارة إلى أن رقماً واحداً أو أكثر بعيد عن المعتاد، وليست تشخيصاً ولا حكماً على حالتك. إن كان هذا تغيراً جديداً أو مصحوباً بألم أو ضعف أو تعثّر، فاعرض الأمر على طبيب أو أخصائي علاج طبيعي.", "This flags that one or more numbers are far from usual; it is not a diagnosis or a judgement of your condition. If this is a new change, or comes with pain, weakness or tripping, show it to a doctor or physiotherapist."],
+  d15: ["لا شيء في هذه الأرقام يتجاوز حداً نعرفه", "Nothing in these numbers goes beyond a limit we know"],
+  d16: ["هذا ليس حكماً على مشيتك ولا يستبعد وجود مشكلة: التطبيق لا يفحص المفاصل ولا يشخّص، والحدود التي يقارن بها عامة وليست لك وحدك، وقد يكون الفيديو نفسه سبب أي رقم غير متوقع. إن كان عندك ألم أو تعثّر أو تغيّر جديد، فالفيديو لا يستبعده.", "This is not a judgement of your walk and does not rule out a problem: the app does not examine joints and does not diagnose, the limits it compares against are general rather than yours alone, and the video itself may be the reason for any unexpected number. If you have pain, tripping or a new change, the video does not rule it out."],
+  d17: ["عن المؤشرين الأماميين", "About the two front-view measures"],
+  d18: ["الرقمان نسبة إلى عرض حوض الشخص نفسه، وليسا سنتيمترات. عرض قاعدة المشي يُقاس عند وقوف القدمين على الأرض معاً، والتأرجح الجانبي هو مدى حركة الحوض يميناً ويساراً خلال المشي.", "Both numbers are ratios to the person's own hip width, not centimetres. Step width is measured with both feet on the ground together, and lateral sway is how far the pelvis travels left and right while walking."],
+  d19: ["لا يوجد مدى مرجعي منشور لهذين المؤشرين من فيديو هاتف، لذلك يصلحان للمقارنة مع قياس سابق لنفس الشخص بنفس الإعداد، وليسا حكماً على الحالة. السنتيمترات تحتاج علامة أرضية عند القدمين، ولهذا لا تُعرض هنا.", "No reference range is published for these two from phone video, so they are useful for comparison with an earlier measurement of the same person with the same setup, not as a judgement of the condition. Centimetres need a floor marker at the feet, which is why they are not shown here."],
+  d20: ["المدى المرجعي للفئة العمرية", "Reference range for the age band"],
+  d21: ["لم تُدخل عمراً، لذلك استُخدم مدى البالغين المجمّع", "no age was entered, so the pooled adult range was used"],
+  d22: ["المصدر: Mobbs وآخرون، Sensors 2025.", "Source: Mobbs et al., Sensors 2025."],
+  d23: ["داخل المدى", "within range"],
+  d24: ["أعلى من المدى", "above the range"],
+  d25: ["أقل من المدى", "below the range"],
+  d26: ["فوق الحد", "over the limit"],
+  d27: ["داخل الحد", "within the limit"],
+  d28: ["وضع الركبة (من الأمام)", "Knee alignment (front view)"],
+  d29: ["اتجاه القدم (من الأمام)", "Foot direction (front view)"],
+  d30: ["عرض قاعدة المشي", "Step width"],
+  d31: ["التأرجح الجانبي", "Lateral sway"],
+  d32: ["× عرض الحوض", "× hip width"],
+  d33: ["غير متاح: القدم لم تكن واضحة بما يكفي", "not available: the foot was not clear enough"],
+  d34: ["غير متاح: يحتاج معايرة مقبولة ومشياً جانبياً أمام الكاميرا", "not available: needs an acceptable calibration and a side walk across the camera"],
+  d35: ["غير متاح: يحتاج معايرة مقبولة", "not available: needs an acceptable calibration"],
+  d36: ["غير متاح: لم تظهر وقفة على القدمين معاً بما يكفي", "not available: too few frames standing on both feet together"],
+  d37: ["غير متاح: حركة الحوض لم تكن واضحة", "not available: the pelvis movement was not clear"],
+  d38: ["من العرض الجانبي فقط", "side view only"],
+  d39: ["من العرض الأمامي أو الخلفي فقط", "front or back view only"],
+  d40: ["خطوة/دقيقة", "steps/min"],
+  d41: ["ث", "s"],
+  d42: ["م", "m"],
+  d43: ["°", "°"],
+};
+const I18N_C = {
+  c1: ["النسبة 60/40 من المصدرين، وهامش 55–65% اختاره التطبيق ولم يأتِ من دراسة.", "The 60/40 share comes from two sources; the 55–65% band was chosen by the app and does not come from a study."],
+  c2: ["البالغين (مجمّع من فئات الدراسة)", "Adults (pooled from the study bands)"],
+  c3: ["Patterson 2012 (التماثل لا يتغير مع العمر) + خطأ القياس هنا", "Patterson 2012 (symmetry does not change with age) plus the measurement error here"],
+  c4: ["Chung 2010: الميل في المشي الطبيعي بضع درجات؛ لا يوجد حد فاصل منشور لهاتف", "Chung 2010: the lean in normal walking is a few degrees; no cut-off for phone video is published"],
+  c5: ["Yang & Park 2024: فرق زوايا المفاصل بين التتبع من فيديو والقياس المرجعي أقل من 5 درجات", "Yang & Park 2024: joint-angle differences between video tracking and the reference measurement are under 5 degrees"],
+  c6: ["Yang & Park 2024: فرق زوايا المفاصل أقل من 5 درجات", "Yang & Park 2024: joint-angle differences under 5 degrees"],
+  c7: ["زاوية ثنائية الأبعاد من عرض جانبي واحد؛ الهامش ±10 درجات", "A two-dimensional angle from one side view; the band is ±10 degrees"],
+  c8: ["لا نرى فرقاً بين الجانبين أكبر من دقة القياس في هذه الجلسة: زمن الخطوة والخطوة نفسها متقاربان. هذا لا ينفي فرقاً صغيراً في طول الساق، لأن الفيديو لا يقيس طول الساق أصلاً.", "We see no difference between sides larger than the measurement precision in this session: step time and the step itself are close. That does not rule out a small difference in leg length, because video does not measure leg length at all."],
+  c9: ["هناك فرق بسيط بين الجانبين، وهو قريب من حد دقة القياس. قد يأتي من طريقة المشي في هذه الجلسة أو من الحذاء أو من التعب، ويستحق إعادة قياس قبل أي استنتاج.", "There is a small difference between sides, close to the precision limit. It can come from how you walked in this session, from the shoes or from tiredness, and it deserves a repeat measurement before any conclusion."],
+  c10: ["الفرق بين الجانبين أكبر من دقة القياس ويتكرر في أكثر من إشارة. هذا نمط غير متماثل يستحق قياساً سريرياً. الفيديو لا يقيس طول الساق ولا يستطيع أن يقول إن إحدى الساقين أقصر.", "The difference between sides is larger than the measurement precision and repeats in more than one signal. This is an uneven pattern that deserves a clinical measurement. Video does not measure leg length and cannot say that one leg is shorter."],
+  c11: ["لو كانت إحدى الساقين أقصر فعلاً، يميل الحوض ويقصر زمن الارتكاز على الجانب الأقصر ويعوّض الجسم بميل الجذع. ونفس النمط يظهر مع مشكلة في الورك أو الركبة، أو عادة مشي، أو حذاء مختلف، أو إصابة حديثة، لذلك النتيجة تعني «يستحق قياساً» وليست تشخيصاً.", "If one leg really were shorter, the pelvis would tilt, stance would shorten on the shorter side and the body would compensate with a trunk lean. The same pattern appears with a hip or knee problem, a walking habit, a different shoe or a recent injury, so the result means \"deserves a measurement\" and is not a diagnosis."],
+  c12: ["إن كان النمط واضحاً، فاطلب تقييماً عظمياً أو علاجاً طبيعياً لقياس طول الساق سريرياً. الحشوة داخل الحذاء تُقرَّر بعد ذلك القياس، وليست خطوة أولى.", "If the pattern is clear, ask for an orthopaedic or physiotherapy assessment to measure leg length clinically. An insole is decided after that measurement, not as a first step."],
+  c13: ["الفرق بين الجانبين أكبر من خطأ القياس: تمارين توازن على ساق واحدة، ومتابعة مع أخصائي علاج طبيعي قبل زيادة الحمل.", "The difference between sides is larger than the measurement error: balance work on one leg, and follow-up with a physiotherapist before increasing load."],
+  c14: ["النمط غير المتماثل يستحق تقييماً عظمياً أو علاجاً طبيعياً لقياس طول الساق سريرياً قبل أي قرار عن حشوة أو كعب.", "The uneven pattern deserves an orthopaedic or physiotherapy assessment to measure leg length clinically before any decision about an insole or a heel lift."],
+  c15: ["ميل الكتفين أو الحوض أكبر من خطأ الكاميرا (5 درجات): قد يكون وضعاً في الوقوف أو فرقاً حقيقياً، ويستحق قياساً عند مختص، خصوصاً إن كان جديداً أو معه ألم.", "Shoulder or pelvis tilt is larger than the camera error (5 degrees): it may be a standing posture or a real difference, and it deserves a professional measurement, especially if it is new or comes with pain."],
+  c16: ["ميل الكتفين أو الحوض يحتاج إعادة تصوير من نفس الجهة بنفس الإعداد؛ الاتجاه الذي يتكرر هو المهم، وليس الرقم وحده.", "Shoulder or pelvis tilt needs a repeat clip from the same side with the same setup; the direction that repeats is what matters, not the number alone."],
+  c17: ["لا تنتظر إن ظهر أي من هذه: ", "Do not wait if any of these appears: "],
+  c18: ["التغيير الذي يستحق الانتباه: تعديل الإيقاع بأكثر من 5 خطوات/دقيقة، أو طول الخطوة بأكثر من 0.10 م، أو السرعة بأكثر من 0.15 م/ث، أو الفرق بين الجانبين بأكثر من 8 نقاط مئوية.", "The change worth noticing: cadence by more than 5 steps/min, step length by more than 0.10 m, speed by more than 0.15 m/s, or the difference between sides by more than 8 points."],
+  c19: ["سجّل الجلسات في السجل على هذا الجهاز إن أردت مقارنة مباشرة؛ المقارنة الأفضل هي مع نفسك بنفس الحذاء ونفس المكان.", "Save sessions in the on-device history if you want a direct comparison; the best comparison is with yourself, in the same shoes and the same place."],
+  c20: ["زمن الخطوة", "Step time"],
+  c21: ["فرق ميل الكتفين", "Shoulder-level difference"],
+  c22: ["فرق ثني الركبة", "Knee-bend difference"],
+  c23: ["حجم الشخص في الإطار تغيّر كثيراً، أي أنه اقترب من الكاميرا أو ابتعد عنها أثناء المشي.", "The subject's size in frame changed a lot, meaning they moved toward or away from the camera while walking."],
+  c24: ["المشي داخل الإطار كان قصيراً جداً بالنسبة لحجم الجسم.", "The walk across the frame was too short relative to the body size."],
+  c25: ["حجم الشخص في الإطار تغيّر، والطول وحده لا يعوّض ذلك.", "The subject's size in frame changed, and height alone does not make up for that."],
+  c26: ["الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع وأكبر ثني للركبة.", "Side: the camera is at the side and the walk passes in front of it. Gives speed, step length, trunk lean and peak knee bend."],
+  c27: ["الأمامي: المشي نحو الكاميرا أو بعيداً عنها. يعطي الإيقاع وزمن الخطوة، ومؤشرين نسبيين لعرض قاعدة المشي والتأرجح الجانبي. لا يعطي سرعة ولا طول خطوة.", "Front: walking toward the camera or away from it. Gives cadence, step time and two relative measures of step width and lateral sway. No speed and no step length."],
+  c28: ["الخلفي: الكاميرا خلف الشخص وهو يمشي بعيداً عنها. يعطي ميل الكتفين وميل الحوض واتجاه القدم لحظة رفعها، ويكمّل حكم التماثل.", "Back: the camera is behind the person walking away. Gives shoulder and pelvis level and foot direction at lift-off, and completes the symmetry read."],
+  c29: ["طول الشخص يقدّر المقياس من حجمه في الإطار. أسرع، لكنه أقل دقة ويُعرض على أنه تقديري.", "Body height estimates the scale from the person's size in frame. Faster, but less accurate, and shown as an estimate."],
+  c30: ["بدون معايرة تظهر المقاييس الزمنية فقط: الإيقاع وزمن الخطوة والارتكاز. لا سنتيمترات ولا سرعة.", "Without calibration only the timing measures appear: cadence, step time and stance. No centimetres and no speed."],
+  c31: ["لازم تأكيد الموافقة الأول — علامة في المربع فوق.", "Confirm consent first — tick the box above."],
+  c32: ["التصوير الجانبي", "Filming from the side"],
+  c33: ["الجانبي هو الأساس: منه تُقاس الأزمنة وزمن الارتكاز والفرق بين الجانبين، ومنه طول الخطوة والسرعة — وهذان يحتاجان معايرة، وإلا يظهران بلا وحدة.", "The side view is the base: the timings, stance and the difference between sides come from it, and so do step length and speed — those two need calibration or they appear without a unit."],
+  c34: ["ضع الهاتف على حامل أو شيء ثابت، في ارتفاع الوسط تقريباً، ولا تحمله بيدك.", "Put the phone on a stand or something fixed at about hip height, and do not hold it."],
+  c35: ["المسافة: 3–4 أمتار من مسار المشي، بحيث يدخل الجسم كامل من الرأس إلى القدمين.", "Distance: 3–4 metres from the walking line, so the whole body fits from head to feet."],
+  c36: ["قف في طرف الإطار وامشِ موازياً للكاميرا بحيث تمرّ أمامها، لا نحوها.", "Start at the edge of the frame and walk parallel to the camera so you pass in front of it, not toward it."],
+  c37: ["امشِ 6 خطوات واضحة على الأقل؛ عشر خطوات هي الهدف الافتراضي للتسجيل التلقائي.", "Walk at least 6 clear steps; ten is the default target for auto capture."],
+  c38: ["أزل ما على الأرض من عوائق، وامشِ على سطح مستوٍ في خط مستقيم.", "Clear the floor of obstacles, and walk on a level surface in a straight line."],
+  c39: ["حذاء مغلق مسطح، ونفس الحذاء في كل قياس.", "Flat closed shoes, and the same shoes for every measurement."],
+  c40: ["إضاءة كافية من أمامك أو من الجانب، بلا شمس مباشرة في الكادر أو خلفك.", "Enough light from in front of you or from the side, with no direct sun in the frame or behind you."],
+  c41: ["للسنتيمترات: علّم مسافة معروفة (متران افتراضياً) على خط المشي، ثم المس نقطتيها بعد اختيار الفيديو.", "For centimetres: mark a known distance (two metres by default) along the walking line, then tap its two points after choosing the video."],
+  c42: ["بدون الجانبي لا يوجد زمن ارتكاز ولا طول خطوة ولا سرعة، ويبقى الإيقاع وحده.", "Without the side view there is no stance time, no step length and no speed; only cadence remains."],
+  c43: ["التصوير الأمامي", "Filming from the front"],
+  c44: ["الأمامي يعطي ميل الحوض وعرض قاعدة المشي والتأرجح الجانبي، وبه يكتمل حكم التماثل بين الجانبين.", "The front view gives pelvis level, step width and lateral sway, and it completes the symmetry read."],
+  c45: ["ضع الهاتف على حامل في ارتفاع الصدر أو الوسط، أمام مسار المشي مباشرة.", "Put the phone on a stand at chest or hip height, directly in front of the walking line."],
+  c46: ["المسافة: 3–4 أمتار، والجسم كامل داخل الإطار من الرأس إلى القدمين.", "Distance: 3–4 metres, with the whole body inside the frame from head to feet."],
+  c47: ["امشِ نحو الكاميرا أو بعيداً عنها في خط مستقيم، ولا تمشِ بالعرض أمامها.", "Walk toward the camera or away from it in a straight line; do not walk across in front of it."],
+  c48: ["امشِ 6 خطوات واضحة على الأقل بنفس الإيقاع الطبيعي.", "Walk at least 6 clear steps at your natural cadence."],
+  c49: ["أزل العوائق، وسطح مستوٍ، وحذاء مغلق مسطح.", "Clear the obstacles, a level surface, and flat closed shoes."],
+  c50: ["إضاءة متساوية على الجانبين؛ الظل القوي من جانب واحد يغيّر النتيجة.", "Even light on both sides; a strong shadow from one side changes the result."],
+  c51: ["قف مستقيماً والركبتان مكشوفتان بلا ملابس فضفاضة فوقهما، حتى يُقرأ وضع الركبة.", "Stand upright with the knees uncovered, no loose clothing over them, so knee alignment can be read."],
+  c52: ["لا تحتاج مسافة معروفة هنا: عرض قاعدة المشي والتأرجح نسبة إلى عرض حوضك، وليسا سنتيمترات.", "You do not need a known distance here: step width and sway are ratios to your own hip width, not centimetres."],
+  c53: ["بدون الأمامي يبقى ميل الحوض والتأرجح غير معروفين، وحكم التماثل ناقصاً.", "Without the front view, pelvis level and sway stay unknown and the symmetry read stays incomplete."],
+  c54: ["التصوير من الخلف", "Filming from behind"],
+  c55: ["الخلفي يقول: هل الكتفان والحوض مستويان؟ وإلى أين تتجه كل قدم لحظة رفعها؟ وهو الفحص الثاني الذي يكشف تبديل اليمين بالشمال.", "The back view answers: are the shoulders and pelvis level, and where does each foot point at lift-off? It is also the second check that catches a swapped left and right."],
+  c56: ["ضع الهاتف على حامل في ارتفاع الوسط، خلف الشخص، وهو يمشي بعيداً عنه.", "Put the phone on a stand at hip height, behind the person, who walks away from it."],
+  c57: ["امشِ بعيداً عن الكاميرا في خط مستقيم 6 خطوات واضحة على الأقل.", "Walk away from the camera in a straight line for at least 6 clear steps."],
+  c58: ["ارفع الشعر عن الرقبة، والبس ملابس قريبة من الجسم حتى يظهر خط الكتفين والحوض.", "Lift hair off the neck and wear close-fitting clothes so the shoulder and pelvis lines show."],
+  c59: ["حذاء بلون مختلف عن الأرض، وأوقف HDR، وصوّر بأعلى دقة عندك.", "Shoes in a colour that differs from the floor, HDR off, and the highest resolution you have."],
+  c60: ["إضاءة متساوية على الجانبين، والضوء من أمامك لا من خلفك.", "Even light on both sides, with the light in front of you, not behind."],
+  c61: ["لا تمشِ بالعرض أمام الكاميرا؛ الاتجاه المطلوب هو بعيداً عنها.", "Do not walk across in front of the camera; the direction needed is away from it."],
+  c62: ["هذا المقطع لا يحتاج مسافة معروفة: ميل الكتفين والحوض يُقاس بالدرجات.", "This clip needs no known distance: shoulder and pelvis level are measured in degrees."],
+  c63: ["بدون الخلفي يبقى ميل الكتفين وميل الحوض غير معروفين، ولا يوجد فحص ثانٍ لتبديل اليمين بالشمال.", "Without the back view, shoulder and pelvis level stay unknown, and there is no second check for a swapped left and right."],
+  c64: ["هاتف ثابت على الجانب في ارتفاع الوسط، والشخص يمرّ أمامه موازياً.", "A fixed phone at the side at hip height, and the person passing in front of it, parallel."],
+  c65: ["هاتف أمام المسار، والمشي نحوه أو بعيداً عنه — لا بالعرض.", "Phone in front of the line, walking toward it or away — not across."],
+  c66: ["هاتف خلف المسار، والشخص يمشي بعيداً عنه — لا بالعرض.", "Phone behind the line, and the person walking away — not across."],
+  c67: ["ظهرك للكاميرا، تقف ثانيتين، ثم تنحني ببطء لقدام.", "Your back to the camera: stand for two seconds, then bend slowly toward your feet."],
+  c68: ["من ورا: قدمان على سطح مستوٍ، واقف ساكناً والوزن بالتساوي.", "From behind: feet on a level surface, standing still with the weight even."],
+  c69: ["التصوير الجانبي الآن", "Film the side now"],
+  c70: ["التصوير الأمامي الآن", "Film the front now"],
+  c71: ["التصوير الخلفي الآن", "Film the back now"],
+  c72: [" — الجسم كامل في الإطار، والهاتف ثابت.", " — whole body in frame, phone fixed."],
+  c73: ["جانبي — اليمين ناحية الكاميرا", "Side — right side toward the camera"],
+  c74: ["جانبي — الشمال ناحية الكاميرا", "Side — left side toward the camera"],
+};
+const I18N_B = {
+  b1: ["الإيقاع", "Cadence"],
+  b2: ["خطوة/دقيقة", "steps/min"],
+  b3: ["طول الخطوة", "Step length"],
+  b4: ["السرعة", "Speed"],
+  b5: ["م/ث", "m/s"],
+  b6: ["الارتكاز من الدورة", "Stance share of the cycle"],
+  b7: ["مرجع عام", "General reference"],
+  b8: ["الفرق بين الجانبين", "Difference between sides"],
+  b9: ["أقل من 10%", "Under 10%"],
+  b10: ["حد القياس", "Measurement limit"],
+  b11: ["ميل الجذع", "Trunk lean"],
+  b12: ["درجة", "degrees"],
+  b13: ["حتى 10 درجات", "Up to 10 degrees"],
+  b14: ["حد التطبيق", "App limit"],
+  b15: ["ميل الكتفين", "Shoulder level"],
+  b16: ["حتى 5 درجات", "Up to 5 degrees"],
+  b17: ["خطأ الكاميرا", "Camera error"],
+  b18: ["ميل الحوض", "Pelvis level"],
+  b19: ["أكبر ثني للركبة اليسرى", "Peak left knee bend"],
+  b20: ["أكبر ثني للركبة اليمنى", "Peak right knee bend"],
+  b21: ["لا مدى مرجعي لفيديو هاتف", "No reference range for phone video"],
+  b22: ["تقدير", "Estimate"],
+  b23: ["فرق زمن الخطوة", "Step-time difference"],
+  b24: ["10 بالمئة", "10 percent"],
+  b25: ["فرق طول الخطوة", "Step-length difference"],
+  b26: ["فرق ميل الحوض", "Pelvis-level difference"],
+  b27: ["4 درجات", "4 degrees"],
+  b28: ["فرق ميل الجذع", "Trunk-lean difference"],
+  b29: ["لا توجد إشارات كافية للحكم على التماثل في هذه الجلسة.", "There are not enough signals in this session to judge symmetry."],
+  b30: ["اليسرى", "left"],
+  b31: ["اليمنى", "right"],
+  b32: ["إلى الداخل", "inward"],
+  b33: ["إلى الخارج", "outward"],
+  b34: ["بلا اتجاه ثابت", "no steady direction"],
+  b35: ["وضع الركبة غير متاح: يحتاج تصويراً أمامياً.", "Knee alignment is not available: it needs a front view."],
+  b36: ["وضع الركبة غير متاح: الركبة غير واضحة في معظم الإطارات — ملابس فضفاضة فوق الركبة أو الركبة خارج الإطار.", "Knee alignment is not available: the knee is unclear in most frames — loose clothing over it, or it is outside the frame."],
+  b37: ["وضع الركبة غير متاح: لقطات الوقوف على كل رجل قليلة في هذا الفيديو.", "Knee alignment is not available: too few frames standing on each leg in this clip."],
+  b38: ["اتجاه القدم غير متاح: يحتاج تصويراً أمامياً.", "Foot direction is not available: it needs a front view."],
+  b39: ["اتجاه القدم غير متاح: القدمان غير واضحتين في معظم الإطارات.", "Foot direction is not available: the feet are unclear in most frames."],
+  b40: ["اتجاه القدم غير متاح: لقطات الوقوف على كل قدم قليلة في هذا الفيديو.", "Foot direction is not available: too few frames standing on each foot in this clip."],
+  b41: ["الفيديو لا يفرّق بين تقوّس العظم نفسه وبين ما يبدو تقوّساً بسبب وضع الورك أو التواء الساق، ولا يعطي زاوية بالدرجات. القياس السريري أو الأشعة هو الذي يفرّق.", "Video cannot separate a curved bone from what looks curved because of hip position or a twisted leg, and it gives no angle in degrees. A clinical measurement or an X-ray is what separates them."],
+  b42: ["الفيديو لا يفرّق بين اعوجاج العظم وبين التفاف يبدو من الورك أو الركبة أو من عادة مشي، ولا يعطي زاوية بالدرجات.", "Video cannot separate a twisted bone from a turn that comes from the hip, the knee or a walking habit, and it gives no angle in degrees."],
+  b43: ["الإيقاع أبطأ من مدى فئتك: مشي منتظم بخطوات أطول على مسافة قصيرة عدة مرات يومياً، مع زيادة تدريجية في المدة.", "Cadence is slower than your age band: steady walking with longer steps over a short distance, several times a day, building the duration gradually."],
+  b44: ["الإيقاع أسرع من مدى فئتك وغالباً بخطوات قصيرة: ركّز على طول الخطوة أكثر من السرعة.", "Cadence is faster than your age band, usually with short steps: work on step length rather than speed."],
+  b45: ["طول الخطوة أقصر من المعتاد: تمارين مدى حركة الورك والكاحل، وخطوات متعمدة أطول على خط مستقيم.", "Step length is shorter than usual: hip and ankle range-of-motion work, and deliberately longer steps along a straight line."],
+  b46: ["السرعة أقل من مدى فئتك: تمارين قوة للساقين وتوازن، ومشي يومي منتظم بدل المشي المتقطع.", "Speed is below your age band: leg strength and balance work, and regular daily walking instead of short bursts."],
+  b47: ["زمن الارتكاز قصير نسبياً: قد يعني عدم تحميل كامل على القدم؛ اعمل على ثبات الكاحل وقوة الساق.", "Stance is relatively short: it can mean the foot is not fully loaded; work on ankle stability and leg strength."],
+  b48: ["لا شيء في هذه الأرقام يحدد نقطة ضعف واضحة: حافظ على نشاط المشي الحالي، وأعد القياس بعد أسابيع للمقارنة.", "Nothing in these numbers points to a clear weak spot: keep your current walking activity and measure again in a few weeks to compare."],
+  b49: ["السرعة المنخفضة ترتبط في الدراسات بزيادة خطر السقوط: انتبه للأرضيات المبللة والسجاد، وأضف إضاءة ليلية على مسار المشي.", "Low speed is linked in the studies to a higher fall risk: watch wet floors and rugs, and add a night light along your walking path."],
+  b50: ["اختلال التوازن أو ميل الجذع يستحق انتباهاً عملياً: حذاء مسطح مانع للانزلاق، وتجنّب المشي على أسطح غير مستوية.", "Poor balance or a trunk lean deserves practical attention: flat non-slip shoes, and avoid uneven ground."],
+  b51: ["استخدم عصا أو مسنداً عند المشي لمسافات طويلة إن كنت تشعر بعدم الثبات، وامشِ مع شخص آخر في البداية.", "Use a stick or a handrail on long walks if you feel unsteady, and walk with someone else at first."],
+  b52: ["الحذاء المغلق المسطح أفضل من الشباشب في القياس والمشي، ونفس الحذاء في كل قياس يجعل المقارنة صحيحة.", "Flat closed shoes are better than slippers for both measuring and walking, and the same shoes every time make the comparison valid."],
+  b53: ["لا يوجد ما يرفع القلق الوقائي في هذه الجلسة.", "Nothing in this session raises a preventive concern."],
+  b54: ["ضعف مفاجئ أو تنميل في ساق أو جانب واحد، أو تعثّر متكرر بلا سبب واضح.", "Sudden weakness or numbness in one leg or one side, or repeated tripping with no clear cause."],
+  b55: ["ألم في الورك أو الركبة أو القدم عند المشي، أو تورّم جديد.", "Pain in the hip, knee or foot when walking, or new swelling."],
+  b56: ["تغيّر في الكلام أو الرؤية أو توازن الجسم مع تغيّر المشي.", "A change in speech, vision or balance along with the change in walking."],
+  b57: ["سقوط في الفترة الأخيرة، أو دوخة عند الوقوف.", "A recent fall, or dizziness on standing."],
+  b58: ["الأرقام تستحق تقييم طبيب أو أخصائي علاج طبيعي، وليس تشخيصاً: الفحص السريري هو ما يحدد السبب.", "These numbers deserve an assessment by a doctor or physiotherapist, and they are not a diagnosis: the clinical examination is what identifies the cause."],
+  b59: ["الفرق الكبير بين الجانبين تحديداً يستحق تقييماً عصبياً أو عظمياً، خصوصاً إن كان جديداً.", "A large difference between sides in particular deserves a neurological or orthopaedic assessment, especially if it is new."],
+  b60: ["ميل الجذع الزائد يستحق تقييم حركة ومدى في الورك والجذع عند مختص.", "An excessive trunk lean deserves an assessment of hip and trunk movement and range by a professional."],
+  b61: ["اتجاه القدم الواضح على أحد الجانبين يستحق تقييماً عظمياً أو علاجاً طبيعياً قبل أي قرار عن حشوة أو دعامة.", "A clear foot direction on one side deserves an orthopaedic or physiotherapy assessment before any decision about an insole or brace."],
+  b62: ["التفاف القدم البسيط يحتاج إعادة تصوير أمامي واحد بنفس الإعداد قبل أي استنتاج.", "A mild foot turn needs one repeat front clip with the same setup before any conclusion."],
+  b63: ["وضع الركبة الواضح على أحد الجانبين يستحق تقييماً عظمياً لقياس الزاوية سريرياً قبل أي قرار عن حشوة أو دعامة.", "A clear knee alignment on one side deserves an orthopaedic assessment to measure the angle clinically before any decision about an insole or brace."],
+  b64: ["ميل الركبة البسيط يحتاج إعادة تصوير أمامي واحد بنفس الإعداد قبل أي استنتاج.", "A mild knee tilt needs one repeat front clip with the same setup before any conclusion."],
+  b65: ["الفرق البسيط بين الجانبين يحتاج إعادة قياس واحدة بنفس الإعداد قبل أي استنتاج؛ إن تكرر فأخبر مختصاً.", "A small difference between sides needs one repeat measurement with the same setup before any conclusion; if it repeats, tell a professional."],
+  b66: ["مع النمط غير المتماثل: تمارين توازن على كل ساق منفردة، وابدأ بالجانب الأضعف، دون تحميل يسبب ألماً.", "With the uneven pattern: balance work on each leg alone, starting with the weaker side, without loading that causes pain."],
+  b67: ["مع النمط غير المتماثل: التزم بنفس الحذاء في كل قياس، وتجنّب المشي الطويل على أسطح مائلة.", "With the uneven pattern: keep the same shoes for every measurement, and avoid long walks on sloping ground."],
+  b68: ["النمط غير المتماثل يستحق تقييماً عظمياً أو علاجاً طبيعياً لقياس طول الساق سرئياً قبل أي قرار عن حشوة أو كعب.", "The uneven pattern deserves an orthopaedic or physiotherapy assessment to measure leg length clinically before any decision about an insole or a heel lift."],
+  b69: ["لا شيء في هذه الجلسة يستدعي عرضاً طبياً عاجلاً، وهذا لا يعني استبعاد أي حالة.", "Nothing in this session calls for an urgent medical visit, and that does not rule out any condition."],
+  b70: ["أدق مقياس من فيديو: الخطأ المنشور أقل من 1%. يعتمد على عدد الخطوات في المقطع، فكلما زادت كان أثبت.", "The most accurate measure from video: the published error is under 1%. It depends on how many steps are in the clip, so more steps make it steadier."],
+  b71: ["خطأ منشور 0.01–0.02 ث عند 30 إطاراً/ث.", "Published error 0.01–0.02 s at 30 frames/s."],
+  b72: ["يحتاج ظهور القدمين بوضوح في كل الإطارات؛ الخطأ المنشور 0.02–0.03 ث.", "Needs both feet clear in every frame; the published error is 0.02–0.03 s."],
+  b73: ["خطأ منشور 7–10% مع معايرة جيدة، وأكبر مع معايرة ضعيفة.", "Published error 7–10% with a good calibration, and larger with a weak one."],
+  b74: ["نحو 10% خطأ، ويحتاج معايرة مقبولة ومشياً جانبياً أمام الكاميرا.", "About 10% error, and it needs an acceptable calibration and a side walk across the camera."],
+  b75: ["من العرض الجانبي فقط، بخطأ نحو درجتين.", "From the side view only, with an error of about two degrees."],
+  b76: ["الكاميرا تخطئ نحو 5 درجات في الزوايا، فأي فرق أقل من ذلك لا يعني شيئاً وحده.", "The camera is worth about 5 degrees on angles, so any smaller difference means nothing on its own."],
+  b77: ["نفس قاعدة الخمس درجات: ما دونها داخل خطأ الكاميرا.", "The same five-degree rule: anything below it is inside the camera error."],
+  b78: ["زاوية ثنائية الأبعاد من جهة واحدة، والرجل البعيدة عن الكاميرا أقل دقة؛ الهامش نحو ±10 درجات، والفرق بين الجانبين أهم من الرقم.", "A two-dimensional angle from one side, and the leg further from the camera is less accurate; the band is about ±10 degrees and the side difference matters more than the number."],
+  b79: ["وضع الركبة واتجاه القدم", "Knee alignment and foot direction"],
+  b80: ["اتجاه لا زاوية", "direction, not an angle"],
+  b81: ["الفيديو يفرّق بين اتجاه داخل وخارج، ولا يعطي درجة؛ القياس السريري هو الذي يحددها.", "Video separates inward from outward and gives no degree; a clinical measurement is what sets it."],
+  b82: ["يُعرض كاتجاه لا كنسبة دقيقة؛ خطأ القياس يقارب حجم الفرق نفسه.", "Shown as a direction rather than an exact percentage; the measurement error is close to the size of the difference."],
+  b83: ["أكبر ثني للركبة", "Peak knee bend"],
+  b84: ["ارتفاع أصابع القدم عن الأرض، وعرض قاعدة المشي، وتأرجح الذراعين.", "Toe clearance, step width, and arm swing."],
+  b85: ["نسبة \"تماثل\" مئوية، أو درجة خطر سقوط، أو أي تشخيص.", "A percentage \"symmetry\" score, a fall-risk score, or any diagnosis."],
+  b86: ["حركة المفاصل (الركبة والورك والكاحل) — تحتاج نموذجاً ثلاثي الأبعاد مختلفاً.", "Joint movement (knee, hip, ankle) — it needs a different three-dimensional model."],
+  b87: ["مدة الفيديو", "Clip length"],
+  b88: ["إطارات محلَّلة", "Frames analysed"],
+  b89: ["معدل التحليل", "Analysis rate"],
+  b90: ["حجم الشخص في الإطار", "Subject size in frame"],
+  b91: ["خطوات مكتشفة", "Steps detected"],
+  b92: ["المعايرة", "Calibration"],
+  b93: ["مسافة أرضية", "Ground distance"],
+  b94: ["طول الشخص", "Body height"],
+  b95: ["بدون معايرة", "No calibration"],
+  b96: ["ثقة عالية", "High confidence"],
+  b97: ["ثقة متوسطة", "Medium confidence"],
+  b98: ["ثقة منخفضة", "Low confidence"],
+  b99: ["لا توجد", "None"],
+  b100: ["المعايرة المستخدمة", "Calibration used"],
+  b101: ["لم تُدخَل معايرة، لذلك تظهر المقاييس الزمنية فقط.", "No calibration was entered, so only the timing measures are shown."],
+  b102: ["السرعة وطول الخطوة محسوبان من هذه المعايرة، وهامش الخطأ مذكور مع كل رقم. أي تغيير في إعداد التصوير يجعل المقارنة مع جلسة سابقة غير صحيحة.", "Speed and step length come from this calibration, with the error band shown beside each number. Any change in the filming setup makes a comparison with an earlier session invalid."],
+  b103: ["لذلك لا تُعرض سرعة ولا طول خطوة: رقم بلا معايرة مقبولة أسوأ من لا رقم.", "So no speed and no step length are shown: a number without an acceptable calibration is worse than no number."],
+  b104: ["ما لم يقِسه هذا التحليل", "What this analysis did not measure"],
+  b105: ["قراءة الأرقام", "Reading the numbers"],
+  b106: ["التماثل بين الجانبين", "Symmetry between sides"],
+  b107: ["قاعدة الخمس درجات", "The five-degree rule"],
+  b108: ["ما يمكن الوثوق به في هذه الجلسة", "What can be trusted in this session"],
+  b109: ["الدرجة هنا من خطأ كل قياس المنشور ومن ظروف هذا المقطع، وليست ثقة في التطبيق.", "The level here comes from each measure's published error and from how this clip was captured, not from confidence in the app."],
+  b110: ["صدّق الاتجاه الذي يتكرر في أغلب الخطوات أكثر من الرقم، وأعد التصوير بعد 4 أسابيع في نفس المكان وبنفس الحذاء.", "Trust the direction that repeats across most steps more than the number, and film again after 4 weeks in the same place with the same shoes."],
+  b111: ["داخل خطأ القياس", "inside the measurement error"],
+  b112: ["أكبر من الخطأ", "larger than the error"],
+  b113: ["حد الخطأ", "error limit"],
+  b114: ["حركي / تأهيلي", "Movement / rehab"],
+  b115: ["وقائي", "Prevention"],
+  b116: ["طبي", "Medical"],
+  b117: ["متابعة", "Follow-up"],
+  b118: ["الاتجاه الآخر", "The other direction"],
+  b119: ["الفرق بين الجانبين", "Difference between sides"],
+  b120: ["لا فرق واضح بين الجانبين", "No clear difference between sides"],
+  b121: ["فرق بسيط بين الجانبين", "A small difference between sides"],
+  b122: ["فرق ملحوظ بين الجانبين", "A marked difference between sides"],
+  b123: ["زمن الخطوة = الزمن من ملامسة قدم للأرض إلى ملامسة القدم الأخرى.", "Step time = the time from one foot touching the ground to the other foot touching."],
+  b124: ["دقة هذا القياس تقارب حجم الفرق نفسه، فالرقم تقديري والاتجاه الذي يتكرر أهم منه.", "The precision of this measurement is close to the size of the difference, so the number is an estimate and the repeating direction matters more."],
+  b125: ["زمن الخطوة اليسرى", "Left step time"],
+  b126: ["زمن الخطوة اليمنى", "Right step time"],
+  b127: ["أرقام تقديرية من فيديو هاتف واحد، وهامش الخطأ مذكور مع كل رقم.", "Estimates from one phone video, with the error band beside each number."],
+  b128: ["لا يصدر التطبيق حكماً بأن المشي طبيعي أو غير طبيعي، ولا يستبعد أي حالة.", "The app does not judge a walk normal or abnormal, and does not rule out any condition."],
+  b129: ["لا يقيس حركة المفاصل ولا ارتفاع أصابع القدم ولا تأرجح الذراعين.", "It does not measure joint movement, toe clearance or arm swing."],
+  b130: ["المقارنة المفيدة هي مع قياس سابق لنفس الشخص بنفس إعداد التصوير.", "The useful comparison is with an earlier measurement of the same person with the same filming setup."],
+  b131: ["ظروف الفيديو والمعايرة", "Clip conditions and calibration"],
+  b132: ["ما لا يفعله هذا التقرير", "What this report does not do"],
+  b133: ["صورة الإثبات", "Evidence frame"],
+  b134: ["الإطار الأصلي", "Original frame"],
+  b135: ["نفس الإطار مع الهيكل والقياسات", "The same frame with the skeleton and measurements"],
+  b136: ["ليست تقريراً طبياً ولا تشخيصاً", "Not a medical report and not a diagnosis"],
+  b137: ["أداة معلوماتية تقديرية، لا تُغني عن تقييم مختص", "An estimation tool; it does not replace a professional's assessment"],
+  b138: ["مِشية — تقرير جلسة", "Mishi — session report"],
+  b139: ["لا شيء يُرفع تلقائياً، والفيديو نفسه لم يترك الجهاز. أي صورة تُصدَّر تروح للمكان اللي تتبعتله.", "Nothing is uploaded automatically and the video never left the device. Any image you export goes wherever you send it."],
+};
 
 /* ---- language: Arabic (default) and English, switchable at any time ----
  * Every user-visible string lives in S, keyed by a short id. Code calls
@@ -2249,7 +2552,7 @@ const I18N_B = {};
  */
 const LANG_UI = false;   // flip to true only when every string is translated
 const LANG_KEY = 'mishi.lang';
-const S = Object.assign({}, I18N_A, I18N_B);
+const S = Object.assign({}, I18N_A, I18N_B, I18N_C, I18N_D, I18N_E);
 let LANG = 'ar';
 try { const saved = localStorage.getItem(LANG_KEY); if (saved === 'ar' || saved === 'en') LANG = saved; } catch (e) {}
 const AR2EN = {};
@@ -2263,16 +2566,19 @@ function t(id, vars) {
 }
 
 function trText(node) {
-  const raw = node.nodeValue;
+  /* Always translate from the original Arabic text, never from what is on
+   * screen now: a second pass that reads English, finds no key for it and
+   * "restores" the original was putting the page back to Arabic every time. */
+  if (node.__ar === undefined) node.__ar = node.nodeValue;
+  const raw = node.__ar;
   const key = raw.trim();
   if (!key) return;
-  if (node.__ar === undefined) node.__ar = raw;
   if (LANG === 'en' && AR2EN[key]) {
     const lead = raw.match(/^\s*/)[0];
     const trail = raw.match(/\s*$/)[0];
     node.nodeValue = lead + AR2EN[key] + trail;
   } else {
-    node.nodeValue = node.__ar;
+    node.nodeValue = raw;
   }
 }
 
@@ -3585,7 +3891,9 @@ async function runAnalysis(blob) {
         if (p > 0.08 && p < 0.8) $('stageText').textContent = 'تحليل الإطارات وتحديد خطوات القدم…';
         if (p >= 0.8) $('stageText').textContent = 'حساب المقاييس…';
       },
-      onStage: () => {},
+      onStage: (stage) => {
+        if (stage === 'cpu-fallback') $('stageText').textContent = 'الجهاز أبطأ من أن يحلّل بالمعالج الرسومي، فنعيد التحليل على المعالج العادي. سيأخذ وقتاً أطول قليلاً.';
+      },
     });
 
     if (state.cancelled) return;
@@ -4020,6 +4328,14 @@ function renderResults(r) {
       <button class="btn ghost" id="guideFromResults">دليل التصوير</button>
     </div>`);
 
+    if (r.meta && r.meta.viewGuess && r.meta.viewGuess !== r.view) {
+      const nameOf = { side: 'جانبي', front: 'أمامي', back: 'خلفي' };
+      parts.push(`<div class="card soft">
+        <h3>راجع اتجاه التصوير</h3>
+        <p style="margin:0 0 6px">هذا المقطع يبدو مصوَّراً من اتجاه <b>${nameOf[r.meta.viewGuess] || r.meta.viewGuess}</b>، وأنت اخترت <b>${nameOf[r.view] || r.view}</b>.</p>
+        <p class="hint" style="margin:0">حللناه على أنه ${nameOf[r.view] || r.view} زي ما اخترت. لو الأرقام مش منطقية، أعد التحليل بالاتجاه الصحيح من شاشة «تحليل فيديو آخر».</p>
+      </div>`);
+    }
     parts.push(`<p class="fine">هذه قراءة آلية لقواعد ثابتة داخل التطبيق، وليست تشخيصاً ولا خطة علاج. الأرقام تقديرية من فيديو هاتف واحد.</p>`);
 
     const ind = indicators(m, r.view);
@@ -4075,6 +4391,18 @@ function renderResults(r) {
     </p>
   </div>`);
 
+  if (r.ok && r.meta && r.meta.lowRes) {
+    parts.push(`<div class="card soft">
+      <h3>دقة الفيديو منخفضة</h3>
+      <p style="margin:0">الشخص صغير في الإطار، فالقدمان والركبة على بضعة بكسلات فقط. لذلك لا نعرض فرق الجانبين ولا ثني الركبة: في هذه الدقة هما ضجيج وليسا قياساً. قرّب الكاميرا أو صوّر بدقة أعلى.</p>
+    </div>`);
+  }
+  if (r.ok && r.meta && r.meta.lowFps) {
+    parts.push(`<div class="card soft">
+      <h3>معدل الإطارات منخفض</h3>
+      <p style="margin:0">حُلّل هذا المقطع بأقل من 25 إطاراً في الثانية، فزمن الارتكاز والتأرجح لا يُعرضان: خطؤهما عند هذا المعدل أكبر من الفرق الذي يقيسانه.</p>
+    </div>`);
+  }
   if (state.session) parts.push(sessionCard());
 
   parts.push(`<div class="actions">
