@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-GVsy3cEuxHEP3OclNS9aoBYq+47KUWhrHgMUlIXtRM0=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-oSlSHlsU5apdhbDTPERpMSPRpwY/YgY7lpKbqj1bqFg=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -188,8 +188,10 @@ input[type=range]{width:100%;accent-color:#2f6b52}
 .interp-row{display:grid;grid-template-columns:1.3fr .8fr 1fr auto;gap:6px;align-items:center;
   background:#fff;border-radius:10px;padding:7px 9px;font-size:12px}
 .interp-row .k{color:var(--ink)}
-.interp-row .v{font-weight:700;text-align:left}
-.interp-row .r{color:var(--muted);text-align:left;font-size:11px}
+.interp-row .v{font-weight:700;text-align:end}
+.interp-row .r{color:var(--muted);text-align:end;font-size:11px}
+html[dir="ltr"] body{font-family:"Segoe UI",system-ui,-apple-system,"Noto Sans Arabic",sans-serif}
+html[dir="ltr"] .brand{letter-spacing:.2px}
 .chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10.5px}
 .chip.ok{background:#e3f1e9;color:#1f6b4b}
 .chip.warn{background:#f7e8d6;color:#8a4b12}
@@ -252,6 +254,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
 <header class="topbar" id="topbar">
   <button class="icon-btn" id="backBtn" aria-label="رجوع" hidden>›</button>
   <div class="brand">مِشية</div>
+  <button class="icon-btn" id="langBtn" aria-label="Language / اللغة">EN</button>
   <div class="net" id="netBadge" hidden>بدون إنترنت</div>
 </header>
 
@@ -351,6 +354,15 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
       </svg>
     </div>
 
+    <div class="card" style="border-color:#e2ded2">
+      <h3>الموافقة قبل التصوير</h3>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.6">
+        <input type="checkbox" id="consentChk" style="margin-top:4px;width:20px;height:20px;flex:0 0 auto">
+        <span>أؤكد أن الشخص الذي سأصوّره هو أنا، أو أن عندي موافقته على التصوير وعلى إرسال الفيديو أو مشاركته.</span>
+      </label>
+      <p class="hint" id="consentMsg" style="margin:8px 0 0">لازم تأكيد هذا قبل أي تصوير. الفيديو لا يترك الجهاز، لكن مشاركته بعد كده مسؤوليتك.</p>
+    </div>
+
     <div class="actions">
       <button class="btn primary" id="toCaptureBtn">متابعة إلى التصوير</button>
       <button class="btn ghost" id="guideBtn">دليل التصوير لكل اتجاه</button>
@@ -442,7 +454,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
   <!-- 5b. replay -->
   <section class="screen" id="screen-replay" hidden>
     <h2>إعادة المشاهدة</h2>
-    <p class="hint">الهيكل والأرقام مرتبطة بلحظتها في الفيديو. الأرقام تتجمّع مع تقدّم الفيديو وتصل إلى أرقام الملخص عند نهايته. الأرقام التي تظهر بلا وحدة سببها أن الفيديو غير معاير.</p>
+    <p class="hint">الهيكل والأرقام مرتبطة بلحظتها في الفيديو. الإيقاع وزمن الخطوة في الشريط محسوبان من آخر ست خطوات، فهما يقرّبان من أرقام الملخص ولا يساويانها بالضرورة. الأرقام التي تظهر بلا وحدة سببها أن الفيديو غير معاير.</p>
 
     <div class="duo" id="replayStage">
       <div class="pane">
@@ -597,7 +609,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
       <ul class="plain">
         <li>ارتفاع أصابع القدم عن الأرض — يحتاج دقة ملليمترية.</li>
         <li>عرض قاعدة المشي بالسنتيمتر، وتأرجح الذراعين.</li>
-        <li>أي نسبة "تماثل" مئوية، أو درجة خطر سقوط، أو تشخيص.</li>
+        <li>أي درجة تماثل أو نسبة دقيقة (يُعرض الفرق التقديري بين الجانبين فقط)، أو درجة خطر سقوط، أو تشخيص.</li>
       </ul>
     </div>
 
@@ -703,7 +715,7 @@ export async function loadModel(variant = 'lite', onStatus = () => {}) {
   const create = (delegate) => PoseLandmarker.createFromOptions(FILESET, {
     baseOptions: { modelAssetPath: modelPath, delegate },
     runningMode: 'VIDEO',
-    numPoses: 1,
+    numPoses: 2,   // a second person in frame must be seen, not averaged in
     minPoseDetectionConfidence: 0.5,
     minPosePresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,
@@ -794,25 +806,58 @@ export async function precheck({ video, onProgress = () => {} }) {
     const m = s / n;
     return s2 / n - m * m;
   };
-  const stripH = Math.max(4, Math.round(H * 0.22));
-  const stripDiff = (a, b) => {
-    let s = 0, n = 0;
-    for (let y = 0; y < stripH; y++) {
-      for (let x = 0; x < W; x += 2) { s += Math.abs(a[y * W + x] - b[y * W + x]); n++; }
+  /* Camera motion is not the same thing as a moving subject. The old test
+   * compared a fixed top strip against the first frame, and a walking person's
+   * head and shoulders live in exactly that strip, so good tripod clips were
+   * refused as shaky. Here each pair of consecutive frames is aligned by the
+   * small whole-frame shift that minimises their difference: a fixed camera
+   * gives a shift near zero however much the person moves inside the frame,
+   * and a camera that moves gives a shift that repeats in the same direction.
+   */
+  const bestShift = (a, b, max = 6) => {
+    let best = { d: Infinity, dx: 0, dy: 0 };
+    for (let dy = -max; dy <= max; dy++) {
+      for (let dx = -max; dx <= max; dx++) {
+        let sum = 0, n = 0;
+        for (let y = max; y < H - max; y += 3) {
+          for (let x = max; x < W - max; x += 3) {
+            sum += Math.abs(a[y * W + x] - b[(y + dy) * W + (x + dx)]);
+            n++;
+          }
+        }
+        const d = sum / Math.max(1, n);
+        if (d < best.d) best = { d, dx, dy };
+      }
     }
-    return s / n;
+    return best;
   };
 
   const luma = median(lumFrames.map((f) => mean(Array.from(f.lum))));
   const darkFrac = median(lumFrames.map((f) => f.darkFrac));
   const sharp = median(lumFrames.map((f) => lapVar(f.lum)));
-  const unsteady = median(lumFrames.slice(1).map((f) => stripDiff(lumFrames[0].lum, f.lum)));
+  const shifts = [];
+  for (let i = 1; i < lumFrames.length; i++) {
+    const sh = bestShift(lumFrames[i - 1].lum, lumFrames[i].lum);
+    shifts.push({ px: Math.hypot(sh.dx, sh.dy), dx: sh.dx, dy: sh.dy });
+  }
+  const shiftPx = shifts.map((x) => x.px);
+  const unsteady = median(shiftPx);
+  const moved = shiftPx.filter((v) => v > 2).length;
+  const sameWay = (() => {
+    const dir = shifts.filter((x) => x.px > 2);
+    if (dir.length < 4) return false;
+    const sx = dir.filter((x) => Math.sign(x.dx) === Math.sign(dir[0].dx) && x.dx !== 0).length;
+    const sy = dir.filter((x) => Math.sign(x.dy) === Math.sign(dir[0].dy) && x.dy !== 0).length;
+    return sx >= dir.length * 0.6 || sy >= dir.length * 0.6;
+  })();
 
   const issues = [];
   if (luma < 45 || darkFrac > 0.5) issues.push('dark');
   if (luma > 215) issues.push('overexposed');
   if (sharp < 12) issues.push('blur');
-  if (unsteady > 16) issues.push('unsteady');
+  /* a real moving camera drifts the whole frame repeatedly in one direction;
+   * one or two large shifts are a person walking past, not a moving phone */
+  if (unsteady > 2 && moved >= shiftPx.length * 0.6 && sameWay) issues.push('unsteady');
 
   return {
     ok: issues.length === 0,
@@ -820,13 +865,15 @@ export async function precheck({ video, onProgress = () => {} }) {
     stats: {
       luma: +luma.toFixed(1),
       sharp: +sharp.toFixed(1),
-      unsteady: +unsteady.toFixed(1),
+      unsteady: +unsteady.toFixed(2),
       darkFrac: +darkFrac.toFixed(2),
     },
   };
 }
 
 let ctxRetried = false;
+let ANALYSIS_ABORT = false;
+export function abortAnalysis() { ANALYSIS_ABORT = true; }
 export async function analyze({ video, view, heightCm, calibration = null, maxDuration = Infinity, onProgress = () => {}, onStage = () => {} }) {
   const model = await loadModel('lite', onStage);
   const W = video.videoWidth;
@@ -861,14 +908,21 @@ export async function analyze({ video, view, heightCm, calibration = null, maxDu
   let processed = 0;
   let costSum = 0;
   const frames = [];
+  let extraPeople = 0;
 
   while (t < duration - step * 0.5) {
+    if (ANALYSIS_ABORT) throw new Error('cancelled');
     await seekTo(video, t);
     const c0 = performance.now();
     const res = model.detectForVideo(video, tickClock(step * 1000));
     costSum += performance.now() - c0;
     processed++;
     const lm = res && res.landmarks && res.landmarks[0];
+    if (res && res.landmarks && res.landmarks.length > 1) {
+      const span = (pts) => Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y));
+      const a = span(res.landmarks[0]), b = span(res.landmarks[1]);
+      if (Math.max(a, b) > 0 && Math.abs(a - b) < 0.35 * Math.max(a, b)) extraPeople++;
+    }
     if (lm) {
       const pick = {};
       for (const [name, idx] of Object.entries(L)) {
@@ -911,7 +965,7 @@ export async function analyze({ video, view, heightCm, calibration = null, maxDu
   }
 
   onProgress(0.82);
-  const metrics = computeMetrics(frames, { W, H, view, heightCm, calibration, targetFps, perFrameMs, duration });
+  const metrics = computeMetrics(frames, { W, H, view, heightCm, calibration, targetFps, perFrameMs, duration, extraPeople, frameCount: processed });
   metrics.meta.wallSeconds = +wall.toFixed(1);
   onProgress(0.95);
   return metrics;
@@ -973,35 +1027,52 @@ function footSeries(frames, side) {
  * distance because it never uses absolute pixel positions. */
 function contacts(frames, yl, yr, liftThr, minRun = 2) {
   const n = frames.length;
-  // Each foot has its own baseline: in a side view the near foot always sits
-  // lower in the image than the far one, so a shared ground line would keep one
-  // foot permanently "in contact".
+  const dt = n > 1 ? (frames[n - 1].t - frames[0].t) / (n - 1) : 1 / 30;
+  /* Each foot has its own baseline: in a side view the near foot always sits
+   * lower in the image than the far one, so a shared ground line would keep one
+   * foot permanently "in contact". */
   const base = { l: pct(yl, 0.90), r: pct(yr, 0.90) };
   const on = { l: new Array(n).fill(false), r: new Array(n).fill(false) };
-  for (let i = 0; i < n; i++) {
-    on.l[i] = yl[i] >= base.l - liftThr;
-    on.r[i] = yr[i] >= base.r - liftThr;
-  }
-  const debounce = (arr) => {
-    const out = arr.slice();
-    let i = 0;
-    while (i < out.length) {
-      let j = i;
-      while (j < out.length && out[j] === out[i]) j++;
-      if (j - i < minRun) for (let k = i; k < j; k++) out[k] = i > 0 ? out[i - 1] : out[j];
-      i = j;
-    }
-    return out;
-  };
-  on.l = debounce(on.l);
-  on.r = debounce(on.r);
   const events = { l: [], r: [] };
+
+  /* Crossings are interpolated between the two frames that straddle the
+   * threshold. A whole-frame decision put every toe-off one sample late, which
+   * lengthened stance by about a tenth of a second and was the whole stance
+   * bias. */
+  const crossing = (ys, a, b, thr) => {
+    const ya = ys[a], yb = ys[b];
+    if (!isFinite(ya) || !isFinite(yb) || ya === yb) return frames[b].t;
+    const f = (thr - ya) / (yb - ya);
+    const tt = frames[a].t + (frames[b].t - frames[a].t) * Math.max(0, Math.min(1, f));
+    return tt;
+  };
+
   for (const side of ['l', 'r']) {
-    const arr = on[side];
+    const ys = side === 'l' ? yl : yr;
+    const thr = base[side] - liftThr;
+    let down = ys[0] >= thr;
+    on[side][0] = down;
     for (let i = 1; i < n; i++) {
-      if (!arr[i - 1] && arr[i]) events[side].push({ type: 'strike', t: frames[i].t, i });
-      if (arr[i - 1] && !arr[i]) events[side].push({ type: 'toeoff', t: frames[i].t, i });
+      const isDown = ys[i] >= thr;
+      on[side][i] = isDown;
+      if (isDown !== down) {
+        const t = crossing(ys, i - 1, i, thr);
+        events[side].push({ type: isDown ? 'strike' : 'toeoff', t, i });
+        down = isDown;
+      }
     }
+    /* A run shorter than minRun frames is noise. Dropping both of its events
+     * removes the false touch instead of extending the neighbouring state,
+     * which is what used to bias every interval that followed. */
+    const ev = [];
+    for (let k = 0; k < events[side].length; k++) {
+      const e = events[side][k];
+      const next = events[side][k + 1];
+      const span = next ? next.t - e.t : Infinity;
+      if (span < dt * minRun) { k++; continue; }
+      ev.push(e);
+    }
+    events[side] = ev;
   }
   return { on, events };
 }
@@ -1095,10 +1166,11 @@ export function interpret(result, { age = null } = {}) {
     });
   }
   if (m.stanceTime !== null && m.stanceTime !== undefined && m.strideTime) {
-    const pct = (m.stanceTime / m.strideTime) * 100;
+    const raw = (m.stanceTime / m.strideTime) * 100;
+    const pct = Math.round(raw * 10) / 10;
     const st = pct < STANCE_REF.lo ? 'below' : (pct > STANCE_REF.hi ? 'above' : 'in');
     add({
-      key: 'stance', label: 'الارتكاز من الدورة', value: Math.round(pct), unit: '%', status: st,
+      key: 'stance', label: 'الارتكاز من الدورة', value: pct, unit: '%', status: st,
       range: `من ${STANCE_REF.lo} إلى ${STANCE_REF.hi}%`, band: 'مرجع عام', source: 'AAPMR 2025 / 60–40',
     });
   }
@@ -1529,7 +1601,7 @@ export function __computeMetricsForTest(frames, ctx) {
 }
 
 function computeMetrics(frames, ctx) {
-  const { W, H, view, heightCm, targetFps, perFrameMs, duration } = ctx;
+  const { W, H, view, heightCm, targetFps, perFrameMs, duration, extraPeople = 0, frameCount = 1 } = ctx;
   /* 'back' is the same frontal geometry as 'front': pelvis and shoulder level,
    * knee alignment and foot direction all read from behind just as well. */
   const frontal = view === 'front' || view === 'back';
@@ -1548,7 +1620,7 @@ function computeMetrics(frames, ctx) {
 
   const yl = smooth(fillNaN(series.l.ys), 2);
   const yr = smooth(fillNaN(series.r.ys), 2);
-  const liftThr = Math.max(4, subjectPx * 0.04);
+  const liftThr = Math.max(3, subjectPx * 0.02);
   const { on, events } = contacts(frames, yl, yr, liftThr);
 
   const strikes = [...events.l.filter((e) => e.type === 'strike').map((e) => ({ ...e, side: 'l' })),
@@ -1657,7 +1729,10 @@ function computeMetrics(frames, ctx) {
       const hx = (hl.x + hr.x) / 2, hy = (hl.y + hr.y) / 2;
       return Math.abs(Math.atan2(sx - hx, -(sy - hy)) * 180 / Math.PI);
     }).filter(isFinite);
-    if (angles.length > 10) trunk = mean(angles);
+    if (angles.length > 10) {
+      const v = mean(angles);
+      if (v >= 0 && v <= 45) trunk = v;   // beyond that the midpoints collapsed, not a lean
+    }
   }
 
   /* ---- front view: relative indicators only ----
@@ -1869,7 +1944,7 @@ function computeMetrics(frames, ctx) {
     }
     const peak = (arr) => (arr.length >= 8 ? pct(arr, 0.95) : null);
     const pl = peak(per.l), pr = peak(per.r);
-    if (pl !== null || pr !== null) {
+    if (pl !== null && pr !== null && (pl >= 10 || pr >= 10)) {
       kneeFlex = { l: pl, r: pr, diff: (pl !== null && pr !== null) ? Math.abs(pl - pr) : null, frames: per.l.length + per.r.length };
     } else {
       kneeFlexReason = 'legs-hidden';
@@ -1893,11 +1968,43 @@ function computeMetrics(frames, ctx) {
     return ok;
   }).length / Math.max(1, frames.length);
 
+  /* Which direction is this clip really filmed from? Hips that sit almost on
+   * top of each other mean a side view; clearly separated hips mean a frontal
+   * view, and then the nose tells front from back. A dead zone between the two
+   * means "not sure", and an unsure clip is never refused for its direction.
+   */
+  let viewGuess = null;
+  {
+    const rows = frames.filter((f) => f.p.lHip && f.p.rHip && f.p.lShoulder && f.p.rShoulder);
+    const sep = [];
+    const nose = [];
+    for (const f of rows) {
+      const hipW = Math.abs(f.p.lHip.x - f.p.rHip.x);
+      const sx = (f.p.lShoulder.x + f.p.rShoulder.x) / 2;
+      const sy = (f.p.lShoulder.y + f.p.rShoulder.y) / 2;
+      const hx = (f.p.lHip.x + f.p.rHip.x) / 2;
+      const hy = (f.p.lHip.y + f.p.rHip.y) / 2;
+      const torso = Math.hypot(sx - hx, sy - hy);
+      if (torso > 10) sep.push(hipW / torso);
+      if (f.p.nose) nose.push(f.p.nose.v);
+    }
+    if (sep.length >= 8) {
+      const ratio = median(sep);
+      if (ratio < 0.35) viewGuess = 'side';
+      else if (ratio >= 0.55) viewGuess = median(nose.length ? nose : [0.5]) > 0.55 ? 'front' : 'back';
+    }
+  }
+
+  const headFrames = frames.filter((f) => f.p.nose && f.p.nose.v > 0.35).length / Math.max(1, frames.length);
+
   const problems = [];
   if (seq.length < 6) problems.push('steps');
+  if (headFrames < 0.5) problems.push('head-hidden');
+  if (viewGuess && viewGuess !== view) problems.push('wrong-view-' + viewGuess);
+  if (frameCount > 10 && extraPeople > frameCount * 0.2) problems.push('two-people');
   if (inFrame < 0.85) problems.push('body-out');
   if (subjectPx > H * 0.95) problems.push('too-close');
-  if (!(subjectPx > H * 0.18)) problems.push('too-small');
+  if (isFinite(subjectPx) && !(subjectPx > H * 0.18)) problems.push('too-small');
   if (visOK < 0.5) problems.push('feet-hidden');
   if (targetFps < 10) problems.push('slow-device');
   if (duration < 3) problems.push('too-short');
@@ -1912,7 +2019,7 @@ function computeMetrics(frames, ctx) {
       frames: frames.length,
       fps: targetFps,
       perFrameMs,
-      subjectPctOfFrame: Math.round((subjectPx / H) * 100),
+      subjectPctOfFrame: isFinite(subjectPx) ? Math.round((subjectPx / H) * 100) : null,
       steps: seq.length,
       bodyInFrame: +inFrame.toFixed(2),
       calibrated: !!mPerPx,
@@ -1962,11 +2069,11 @@ function computeMetrics(frames, ctx) {
       toeoffs: { l: events.l.filter((e) => e.type === 'toeoff').map((e) => +e.t.toFixed(3)), r: events.r.filter((e) => e.type === 'toeoff').map((e) => +e.t.toFixed(3)) },
     },
     bands: {
-      cadence: ok ? Math.max(1.5, cadence * 0.02) : null,
+      cadence: ok ? Math.max(1, cadence * 0.01) : null,
       stepTime: 0.02,
       strideTime: 0.03,
-      stanceTime: 0.04,
-      swingTime: 0.04,
+      stanceTime: 0.03,
+      swingTime: 0.03,
       speed: speed ? Math.max(0.06, speed * 0.08) : null,
       stepLength: stepLength ? stepLength * 0.10 : null,
       trunk: 2.0,
@@ -1985,6 +2092,223 @@ function computeMetrics(frames, ctx) {
  * './gait.js', a file that is not part of the deployed single-file build.
  * A static import that 404s stops the entire module, so the app never
  * started. The engine is already inline in this file; the import is gone. */
+
+/* ---- language table: Arabic is the source text, English beside it ---- */
+const I18N_A = {
+  s1: ["مِشية", "Mishi"],
+  s2: ["بدون إنترنت", "Offline"],
+  s3: ["حلّل مشيتك من فيديو", "Analyse your walk from a video"],
+  s4: ["على هاتفك", "on your phone"],
+  s5: ["تصوّر نفسك تمشي عشر خطوات، ويقرأ التطبيق الإيقاع وزمن الخطوة والسرعة من الفيديو. كل الحساب يحدث داخل هاتفك، والفيديو نفسه لا يترك الجهاز، ولا شيء يُرفع تلقائياً.", "Film yourself walking ten steps, and the app reads cadence, step time and speed from the video. All the work happens inside your phone; the video itself never leaves the device and nothing is uploaded automatically."],
+  s6: ["ما يقيسه", "What it measures"],
+  s7: ["الإيقاع، زمن الخطوة، الارتكاز والتأرجح، السرعة وطول الخطوة (بعد المعايرة)، ميل الجذع، الفرق بين الجانبين", "Cadence, step time, stance and swing, speed and step length (after calibration), trunk lean, the difference between sides"],
+  s8: ["ما لا يقيسه", "What it does not measure"],
+  s9: ["ارتفاع أصابع القدم، عرض قاعدة المشي، تأرجح الذراعين، وأي تشخيص", "Toe clearance, step width, arm swing, and any diagnosis"],
+  s10: ["ابدأ التحليل", "Start analysis"],
+  s11: ["ما يقيسه التطبيق وما لا يقيسه", "What the app measures and what it does not"],
+  s12: ["السجل على هذا الجهاز", "History on this device"],
+  s13: ["فحص الوقوف والانحناء (اختياري)", "Standing and bend check (optional)"],
+  s14: ["متى تبدأ بالطبيب بدل التصوير", "When to see a doctor instead of filming"],
+  s15: ["هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يقدّم تشخيصاً. الأرقام تقديرية وتعتمد على طريقة التصوير.", "This app is an information tool, not a medical device, and it does not diagnose. The numbers are estimates that depend on how you film."],
+  s16: ["قبل التصوير", "Before you film"],
+  s17: ["دقة الأرقام تعتمد على الإعداد أكثر من أي شيء آخر. دقيقتان هنا تفرق كثيراً.", "The numbers depend on the setup more than anything else. Two minutes here make a large difference."],
+  s18: ["اتجاه التصوير", "Camera direction"],
+  s19: ["جانبي", "Side"],
+  s20: ["أمامي", "Front"],
+  s21: ["خلفي", "Back"],
+  s22: ["الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع.", "Side: the camera is at the side and the walk passes in front of it. Gives speed, step length and trunk lean."],
+  s23: ["المعايرة — كيف نحوّل البكسل إلى سنتيمترات", "Calibration — how pixels become centimetres"],
+  s24: ["مسافة أرضية", "Ground distance"],
+  s25: ["طول الشخص", "Body height"],
+  s26: ["بدون", "None"],
+  s27: ["مسافة أرضية معروفة هي الأدق: علامتان على الأرض على خط المشي، ثم تلمس نقطتيهما على صورة من الفيديو.", "A known ground distance is the most accurate: two marks on the floor along the walking line, then tap their two points on a frame from the video."],
+  s28: ["المسافة بين العلامتين (متر)", "Distance between the marks (metres)"],
+  s29: ["ضع شريطاً لاصقاً على الأرض عند طرفَي المسافة، على خط المشي نفسه.", "Put tape on the floor at both ends of the distance, on the walking line itself."],
+  s30: ["العمر (اختياري)", "Age (optional)"],
+  s31: ["يُستخدم لمقارنة الأرقام بمدى فئتك العمرية. لا يُخزَّن إلا إذا شغّلت السجل.", "Used to compare the numbers with your age band. Stored only if you turn the history on."],
+  s32: ["طول الشخص (سم)", "Body height (cm)"],
+  s33: ["أسرع من المسافة الأرضية وأقل دقة، ويُعرض على أنه تقديري.", "Faster than the ground distance and less accurate; shown as an estimate."],
+  s34: ["إعداد الكاميرا", "Camera setup"],
+  s35: ["ضع الهاتف على حامل أو شيء ثابت، في ارتفاع الوسط تقريباً.", "Put the phone on a stand or something fixed, at about hip height."],
+  s36: ["مسار مستقيم مستوٍ بطول 6–8 أمتار على الأقل.", "A straight, level path at least 6–8 metres long."],
+  s37: ["الجسم كامل داخل الإطار من الرأس إلى القدمين طوال المشي.", "The whole body inside the frame from head to feet for the whole walk."],
+  s38: ["في العرض الجانبي: اجعل الشخص يمشي موازياً للكاميرا ويمرّ أمامها.", "In a side view: have the person walk parallel to the camera and pass in front of it."],
+  s39: ["في العرض الأمامي: يمشي نحو الكاميرا أو بعيداً عنها.", "In a front view: they walk toward the camera or away from it."],
+  s40: ["إضاءة جيدة من أمامك لا من خلفك، وملابس قريبة من الجسم، وخلفية غير مزدحمة.", "Good light from in front of you, not behind; close-fitting clothes and a quiet background."],
+  s41: ["حذاء بلون مختلف عن الأرض، ويداك فارغتان، وأنت وحدك في الصورة.", "Shoes in a colour that differs from the floor, your hands empty, and you alone in the frame."],
+  s42: ["أعلى دقة عندك: 4K/60 إن أمكن، وإلا 1080p/60 على الأقل — وأوقف HDR.", "The highest resolution you have: 4K/60 if possible, otherwise at least 1080p/60 — and turn HDR off."],
+  s43: ["إذا اخترت المعايرة بمسافة أرضية: اجعل العلامتين ظاهرتين في الإطار في لحظة واحدة على الأقل.", "If you calibrate with a ground distance: have both marks visible in the frame at the same moment."],
+  s44: ["سجّل 6–10 ثوانٍ من المشي المنتظم، بدون بداية أو نهاية أو التفاف.", "Record 6–10 seconds of steady walking, with no start, stop or turn."],
+  s45: ["6–8 متر", "6–8 metres"],
+  s46: ["متابعة إلى التصوير", "Continue to filming"],
+  s47: ["دليل التصوير لكل اتجاه", "Filming guide for each direction"],
+  s48: ["المعايرة بمسافة أرضية", "Calibration with a ground distance"],
+  s49: ["المس نقطتين على الأرض بينهما المسافة المعروفة، على خط المشي نفسه وقريباً من منتصف المسار الذي مشى عليه الشخص.", "Tap two points on the floor with the known distance between them, on the walking line and near the middle of the path the person walked."],
+  s50: ["المس النقطة الأولى على الأرض.", "Tap the first point on the floor."],
+  s51: ["متابعة التحليل", "Continue to analysis"],
+  s52: ["إعادة النقطتين", "Reset the two points"],
+  s53: ["تخطي: مقاييس زمنية فقط", "Skip: timing only"],
+  s54: ["إذا لم تكن العلامتان واضحتين في الصورة، تخطَّ المعايرة: ستحصل على الأزمنة بدون سنتيمترات، وهذا أفضل من رقم مخترع.", "If the two marks are not clear in the frame, skip calibration: you get the timings without centimetres, which is better than an invented number."],
+  s55: ["دليل التصوير", "Filming guide"],
+  s56: ["اتّبع نفس الإعداد في كل مرة حتى تكون المقارنة بين الجلسات صحيحة.", "Keep the same setup every time so the comparison between sessions holds."],
+  s57: ["التصوير الآن", "Film now"],
+  s58: ["الجلسة الكاملة: أربع جهات", "Full session: four directions"],
+  s59: ["الترتيب المقترح: الجانبي أولاً لأنه يحمل الأزمنة والخطوة، ثم الأمامي ثم الخلفي لإكمال حكم التماثل وميل الكتفين والحوض. التطبيق لا يرفع شيئاً.", "Suggested order: side first because it carries the timings and the step, then front, then back to complete the symmetry read and the shoulder and pelvis level. Nothing is uploaded."],
+  s60: ["التصوير", "Filming"],
+  s61: ["تبديل الكاميرا", "Switch camera"],
+  s62: ["الكاميرا غير مفعّلة بعد", "Camera not started yet"],
+  s63: ["ضع الهاتف على حامل، وتأكد أن الجسم كامل داخل الإطار.", "Put the phone on a stand and make sure the whole body is inside the frame."],
+  s64: ["الجسم كامل في الإطار", "Whole body in frame"],
+  s65: ["المسافة مناسبة", "Distance is right"],
+  s66: ["الإضاءة كافية", "Enough light"],
+  s67: ["الكاميرا ثابتة", "Camera is still"],
+  s68: ["تشغيل الكاميرا", "Start the camera"],
+  s69: ["اختيار فيديو من الجهاز", "Choose a video from the device"],
+  s70: ["التصوير التلقائي: مفعّل", "Auto capture: on"],
+  s71: ["التصوير التلقائي يقرأ الهيكل من المعاينة على الجهاز. لا تُحفظ أي صورة من المعاينة ولا تُرفع.", "Auto capture reads the skeleton from the preview on the device. No frame from the preview is saved or uploaded."],
+  s72: ["التسجيل يبقى داخل الجهاز. لا يُرسل أي فيديو إلى خادم.", "The recording stays on the device. No video is sent to a server."],
+  s73: ["جاري التحليل", "Analysing"],
+  s74: ["تحميل نموذج تحليل الحركة…", "Loading the motion model…"],
+  s75: ["إلغاء", "Cancel"],
+  s76: ["إعادة المشاهدة", "Replay"],
+  s77: ["الهيكل والأرقام مرتبطة بلحظتها في الفيديو. الأرقام تتجمّع مع تقدّم الفيديو وتصل إلى أرقام الملخص عند نهايته. الأرقام التي تظهر بلا وحدة سببها أن الفيديو غير معاير.", "The skeleton and the numbers are tied to their moment in the video. The numbers build up as the video plays and reach the summary figures at the end. A number with no unit means the video was not calibrated."],
+  s78: ["الفيديو", "Video"],
+  s79: ["الهيكل", "Skeleton"],
+  s80: ["الخطوة —", "Step —"],
+  s81: ["الإيقاع", "Cadence"],
+  s82: ["زمن آخر خطوة", "Last step time"],
+  s83: ["ميل الجذع", "Trunk lean"],
+  s84: ["الخطوة اليسرى", "Left step"],
+  s85: ["الخطوة اليمنى", "Right step"],
+  s86: ["تشغيل", "Play"],
+  s87: ["الهيكل على الفيديو: ظاهر", "Skeleton on the video: shown"],
+  s88: ["الأرقام: ظاهرة", "Numbers: shown"],
+  s89: ["القفز إلى خطوة", "Jump to a step"],
+  s90: ["رجوع إلى الملخص", "Back to the summary"],
+  s91: ["الفيديو لا يُرفع تلقائياً ولا يُخزَّن. هذه إعادة عرض لقياسات، وليست تشخيصاً.", "The video is never uploaded or stored. This is a replay of measurements, not a diagnosis."],
+  s92: ["فحوص الوقوف", "Standing checks"],
+  s93: ["فحوص اختيارية منفصلة عن تحليل المشي. لا تشخّص انحناء العمود الفقري ولا تسطح القدم، ولا تقيس زوايا بالدرجات.", "Optional checks separate from gait analysis. They do not diagnose a curved spine or a flat foot and do not measure angles in degrees."],
+  s94: ["الظهر والانحناء", "Back and bend"],
+  s95: ["القدم واقفاً", "Foot, standing"],
+  s96: ["كيف تصوّر", "How to film"],
+  s97: ["اختياري بالكامل. يُخزَّن داخل متصفح هذا الهاتف فقط، بلا حساب وبلا مزامنة وبلا إرسال. أوقفه أو احذفه في أي وقت.", "Entirely optional. Stored only inside this phone's browser, with no account, no sync and no sending. Turn it off or delete it at any time."],
+  s98: ["الحفظ", "Saving"],
+  s99: ["متوقف", "Off"],
+  s100: ["تشغيل الحفظ", "Turn saving on"],
+  s101: ["حذف كل السجل", "Delete all history"],
+  s102: ["عند تشغيل الحفظ تُضاف جلسة واحدة لكل تحليل ناجح: التاريخ والأرقام الأساسية فقط. لا يُحفظ الفيديو ولا أي صورة منه.", "With saving on, one session is added for each successful analysis: the date and the basic numbers only. No video and no image is stored."],
+  s103: ["اتجاه الإيقاع بين الجلسات", "Cadence across sessions"],
+  s104: ["هذه ليست تشخيصاً، ولا تغني عن مختص. لكنها العلامات التي تجعل الطبيب أهم من أي فيديو، ومنها ما لا ينتظر.", "This is not a diagnosis and does not replace a professional. But these are the signs that make a doctor more important than any video, and some of them cannot wait."],
+  s105: ["اطلب الإسعاف أو اذهب لأقرب طوارئ فوراً", "Call an ambulance or go to the nearest emergency department now"],
+  s106: ["ضعف أو خدر مفاجئ في جهة واحدة من الجسم.", "Sudden weakness or numbness on one side of the body."],
+  s107: ["صعوبة مفاجئة في المشي أو التوازن أو الكلام أو النظر.", "Sudden difficulty walking, keeping balance, speaking or seeing."],
+  s108: ["ألم مفاجئ وشديد في الظهر أو الساق، مع ضعف أو فقدان التحكم في البول أو البراز.", "Sudden severe pain in the back or leg, with weakness or loss of control of the bladder or bowel."],
+  s109: ["احجز موعداً قريباً", "Book an appointment soon"],
+  s110: ["عرج مستمر أكثر من أسبوع.", "A limp that lasts more than a week."],
+  s111: ["ضعف أو خدر أو تنميل جديد في الساقين.", "New weakness, numbness or tingling in the legs."],
+  s112: ["ألم يزيد مع المشي، أو مفصل متورم أو ساخن.", "Pain that increases with walking, or a joint that is swollen or hot."],
+  s113: ["سقوط متكرر، أو تغيّر في مشيتك بلا سبب واضح.", "Repeated falls, or a change in your walk with no clear reason."],
+  s114: ["خذ الفيديو معك: رؤية مشيتك الطبيعية تساعد المختص أكثر من وصفها بالكلام.", "Take the video with you: seeing your natural walk helps a professional more than describing it."],
+  s115: ["قبل أن تصوّر", "Before you film"],
+  s116: ["لو كنت تفقد توازنك أو عندك ألم قوي وأنت تمشي، لا تصوّر وحدك. خلّي حد معاك، أو ابدأ بالطبيب.", "If you lose your balance or have strong pain while walking, do not film alone. Have someone with you, or start with a doctor."],
+  s117: ["رجوع", "Back"],
+  s118: ["هذه قائمة صريحة، مبنية على ما تدعمه الدراسات المنشورة. ما ليس هنا لم نستطع قياسه بدقة كافية من فيديو هاتف واحد.", "This is an explicit list, built on what published studies support. What is not here we could not measure accurately enough from one phone video."],
+  s119: ["يقيسه بثقة معقولة", "Measured with reasonable confidence"],
+  s120: ["(خطوة/دقيقة) — أدق مقياس من فيديو، والخطأ المنشور أقل من 1%.", "(steps/min) — the most accurate measure from video, with a published error under 1%."],
+  s121: ["زمن الخطوة وزمن الدورة", "Step time and stride time"],
+  s122: ["— خطأ في حدود 0.01–0.02 ثانية في الدراسات.", "— an error of about 0.01–0.02 seconds in the studies."],
+  s123: ["زمن الارتكاز والتأرجح", "Stance and swing time"],
+  s124: ["— أقل دقة من الزمن الكلي، ويحتاج رؤية القدمين.", "— less accurate than the total time, and needs the feet visible."],
+  s125: ["يقيسه بشرط", "Measured with conditions"],
+  s126: ["السرعة وطول الخطوة", "Speed and step length"],
+  s127: ["— يحتاج طول الشخص ومساراً جانبياً؛ الخطأ في الدراسات 7–10%.", "— needs the body height and a side path; the error in the studies is 7–10%."],
+  s128: ["— من العرض الجانبي فقط، بخطأ نحو درجتين.", "— from the side view only, with an error of about two degrees."],
+  s129: ["الفرق بين الجانبين", "The difference between sides"],
+  s130: ["— يُعرض كاتجاه لا كنسبة دقيقة؛ خطأ القياس يقارب حجم الفرق نفسه.", "— shown as a direction, not an exact percentage; the measurement error is close to the size of the difference itself."],
+  s131: ["لا يقيسه", "Not measured"],
+  s132: ["ارتفاع أصابع القدم عن الأرض — يحتاج دقة ملليمترية.", "Toe clearance — needs millimetre accuracy."],
+  s133: ["عرض قاعدة المشي بالسنتيمتر، وتأرجح الذراعين.", "Step width in centimetres, and arm swing."],
+  s134: ["أي نسبة \"تماثل\" مئوية، أو درجة خطر سقوط، أو تشخيص.", "Any percentage \"symmetry\" score, a fall-risk score, or a diagnosis."],
+  s135: ["الخصوصية والموافقة", "Privacy and consent"],
+  s136: ["الفيديو يُحلَّل على الجهاز ولا يُرفع إلى أي خادم، ولا يُخزَّن بعد انتهاء الجلسة.", "The video is analysed on the device, is not uploaded to any server, and is not stored after the session."],
+  s137: ["لو صوّرت شخصاً آخر، خُذ موافقته قبل التصوير وقبل إرسال الفيديو أو نشره.", "If you film someone else, get their consent before filming and before sending or publishing the video."],
+  s138: ["قبل مشاركة أي صورة أو مقطع: تأكد أن لا أحد في الخلفية، ولا معلومات ظاهرة على الشاشات.", "Before sharing any image or clip: make sure no one is in the background and no information is visible on screens."],
+  s139: ["التقرير والمقطع اللذان تصدّرهما يذهبان للمكان الذي تبعتهما إليه بنفسك، وليس إلى التطبيق.", "The report and the clip you export go wherever you send them yourself, not to the app."],
+  s140: ["حدود مهمة", "Important limits"],
+  s141: ["البكسل وحده لا يعطي سنتيمترات: كل مقياس مكاني يحتاج طول الشخص أو مسافة معروفة.", "Pixels alone do not give centimetres: every spatial measure needs the body height or a known distance."],
+  s142: ["حركة الكاميرا أو ابتعاد الشخص عنها يزيد الخطأ.", "Camera movement or the person moving away from it increases the error."],
+  s143: ["الأرقام للمقارنة مع قياس سابق لنفس الشخص أكثر منها قيماً مطلقة.", "The numbers are more useful for comparison with a previous measurement of the same person than as absolute values."],
+  s144: ["التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يغني عن تقييم مختص.", "The app is an information tool, not a medical device, and does not replace a professional's assessment."],
+};
+const I18N_B = {};
+
+/* ---- language: Arabic (default) and English, switchable at any time ----
+ * Every user-visible string lives in S, keyed by a short id. Code calls
+ * t('id') and the static markup is translated by walking its text nodes with
+ * the same table, so one list feeds both and nothing can drift.
+ */
+const LANG_KEY = 'mishi.lang';
+const S = Object.assign({}, I18N_A, I18N_B);
+let LANG = 'ar';
+try { const saved = localStorage.getItem(LANG_KEY); if (saved === 'ar' || saved === 'en') LANG = saved; } catch (e) {}
+const AR2EN = {};
+for (const k in S) if (S[k][0] && S[k][1]) AR2EN[S[k][0]] = S[k][1];
+
+function t(id, vars) {
+  const row = S[id];
+  let out = row ? (LANG === 'en' ? row[1] : row[0]) : id;
+  if (vars) out = out.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])));
+  return out;
+}
+
+function trText(node) {
+  const raw = node.nodeValue;
+  const key = raw.trim();
+  if (!key) return;
+  if (node.__ar === undefined) node.__ar = raw;
+  if (LANG === 'en' && AR2EN[key]) {
+    const lead = raw.match(/^\s*/)[0];
+    const trail = raw.match(/\s*$/)[0];
+    node.nodeValue = lead + AR2EN[key] + trail;
+  } else {
+    node.nodeValue = node.__ar;
+  }
+}
+
+function translateDom(root) {
+  if (!root) return;
+  const doc = root.ownerDocument || root;
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(trText);
+  const attrs = ['placeholder', 'aria-label', 'title'];
+  const els = root.querySelectorAll ? root.querySelectorAll('*') : [];
+  els.forEach((el) => {
+    for (const a of attrs) {
+      if (!el.hasAttribute(a)) continue;
+      if (el.__arAttr === undefined) el.__arAttr = {};
+      if (el.__arAttr[a] === undefined) el.__arAttr[a] = el.getAttribute(a);
+      const src = el.__arAttr[a];
+      el.setAttribute(a, LANG === 'en' && AR2EN[src] ? AR2EN[src] : src);
+    }
+  });
+}
+
+function applyLang(next) {
+  LANG = next === 'en' ? 'en' : 'ar';
+  try { localStorage.setItem(LANG_KEY, LANG); } catch (e) {}
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
+  $('langBtn').textContent = LANG === 'ar' ? 'EN' : 'ع';
+  translateDom(document.body);
+  if (current === 'results' && state.lastResult) renderResults(state.lastResult);
+  if (current === 'history') renderHistory();
+  if (current === 'guide') renderGuide();
+  if (current === 'posture') { renderPostureGuide(); if (typeof postureState !== 'undefined' && postureState.last) renderPosture(postureState.last); }
+  translateDom(document.body);
+  setTimeout(() => translateDom(document.body), 0);
+}
 
 const $ = (id) => document.getElementById(id);
 const screens = ['home', 'setup', 'guide', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'posture', 'doctor', 'about'];
@@ -2011,10 +2335,14 @@ function show(name, push = true) {
   if (!screens.includes(name)) return;
   if (push && name !== current) stack.push(current);
   screens.forEach((s) => { $('screen-' + s).hidden = s !== name; });
+  if (current === 'replay' && name !== 'replay') cancelAnimationFrame(replayState.raf);
   current = name;
+  if (LANG === 'en') translateDom($('screen-' + name));
   $('backBtn').hidden = stack.length === 0;
   window.scrollTo(0, 0);
 }
+
+$('langBtn').addEventListener('click', () => { applyLang(LANG === 'ar' ? 'en' : 'ar'); translateDom(document.body); });
 
 $('backBtn').addEventListener('click', () => {
   const prev = stack.pop();
@@ -2070,6 +2398,11 @@ document.querySelectorAll('#calChoice .seg').forEach((btn) => {
 syncCalFields();
 
 $('toCaptureBtn').addEventListener('click', () => {
+  if (!$('consentChk').checked) {
+    $('consentMsg').textContent = 'لازم تأكيد الموافقة الأول — علامة في المربع فوق.';
+    $('consentMsg').style.color = '#8a3d12';
+    return;
+  }
   const h = parseInt($('heightInput').value, 10);
   state.heightCm = (h >= 100 && h <= 220) ? h : null;
   const d = parseFloat($('markerInput').value);
@@ -2260,10 +2593,23 @@ function animBlock(kind) {
   return `<figure class="ganim-fig">${animSvg(kind)}<figcaption class="ganim-caption">${ANIM_CAPTION[kind]}</figcaption></figure>`;
 }
 
+function sessionBanner() {
+  const ss = state.session;
+  if (!ss) return '';
+  const step = ss.plan[ss.cur] || ss.plan[0];
+  const nx = ss.plan[ss.cur + 1];
+  return `<div class="card" style="border-color:#bfd9cb;background:#eef5f0">
+    <h3>جلسة الجهات الأربع — ${ss.cur + 1} من ${ss.plan.length}</h3>
+    <p style="margin:0 0 6px"><b>${step.label}</b></p>
+    <p class="hint" style="margin:0">${nx ? 'بعد كده: ' + nx.label + '.' : 'دي آخر جهة في الجلسة؛ بعد التحليل هيظهر ملخص الجهات الأربع.'}</p>
+  </div>`;
+}
+
 function renderGuide() {
   const g = GUIDE[guideView];
   document.querySelectorAll('#guideTabs .seg').forEach((b) => b.classList.toggle('active', b.dataset.guide === guideView));
   $('guideBody').innerHTML = `
+    ${sessionBanner()}
     <div class="card">
       <h3>${g.title}</h3>
       <p class="hint" style="margin:0 0 8px">${g.purpose}</p>
@@ -2296,6 +2642,9 @@ $('guideBtn').addEventListener('click', () => openGuide(state.view));
 $('guideGoBtn').addEventListener('click', () => {
   state.view = guideView;
   syncViewUI();
+  if (state.session && state.session.plan[state.session.cur]) {
+    $('captureHint').textContent = state.session.plan[state.session.cur].label + ' — الجسم كامل في الإطار، والهاتف ثابت.';
+  }
   show('capture');
   startCamera();
 });
@@ -2323,6 +2672,13 @@ function startSession() {
 function sessionRecord(r) {
   const ss = state.session;
   if (!ss) return;
+  /* a clip of a direction the current step does not ask for never overwrites
+   * the step's slot: it takes the first empty slot of its own direction */
+  if (ss.plan[ss.cur] && ss.plan[ss.cur].view !== r.view) {
+    const alt = ss.plan.findIndex((x, i) => x.view === r.view && !ss.results[i]);
+    if (alt < 0) return;
+    ss.cur = alt;
+  }
   const step = ss.plan[ss.cur] || { view: r.view };
   ss.results[ss.cur] = {
     view: r.view, dir: step.dir || null, label: step.label,
@@ -3092,6 +3448,7 @@ function openCalibration(blob) {
     state.stream = null;
   }
   state.pendingBlob = blob;
+  state.cal.blob = blob;
   if (state.lastVideoUrl) URL.revokeObjectURL(state.lastVideoUrl);
   state.sessionStart = Date.now();
   const url = URL.createObjectURL(blob);
@@ -3178,7 +3535,10 @@ $('calDoneBtn').addEventListener('click', () => {
 
 /* ---------------- analysis ---------------- */
 async function runAnalysis(blob) {
-  if (state.cal.mode === 'ground' && !state.cal.pxDist) { openCalibration(blob); return; }
+  ANALYSIS_ABORT = false;
+  /* a calibration belongs to the clip it was taken on: a new clip must be
+   * calibrated again, or the old pixel distance silently scales it */
+  if (state.cal.mode === 'ground' && (!state.cal.pxDist || state.cal.blob !== blob)) { openCalibration(blob); return; }
   stopGate();
   if (state.stream) {
     state.stream.getTracks().forEach((t) => t.stop());
@@ -3237,6 +3597,7 @@ async function runAnalysis(blob) {
     renderResults(result);
     show('results');
   } catch (err) {
+    if (err && err.message === 'cancelled') { show('capture'); return; }
     console.error(err);
     $('stageText').textContent = 'تعذّر تحليل هذا الفيديو.';
     $('procMeta').textContent = 'جرّب فيديو أقصر، أو تأكد أن الشخص كامل داخل الإطار وأن الإضاءة كافية.';
@@ -3246,6 +3607,7 @@ async function runAnalysis(blob) {
 
 $('cancelBtn').addEventListener('click', () => {
   state.cancelled = true;
+  ANALYSIS_ABORT = true;
   show('capture');
 });
 
@@ -3264,12 +3626,12 @@ function metricCard(name, value, unit, band, digits = 1, note = '') {
 function indicators(m, view) {
   const out = [];
   if (m.cadence !== null && (m.cadence < 80 || m.cadence > 140)) {
-    out.push({ title: 'الإيقاع خارج المدى المعتاد', body: `الإيقاع ${Math.round(m.cadence)} خطوة في الدقيقة. المدى المعتاد في المشي العادي أوسع من ذلك بكثير، والقيمة هنا بعيدة عنه.` });
+    out.push({ title: 'الإيقاع أبعد من مدى فئتك', body: `الإيقاع ${Math.round(m.cadence)} خطوة في الدقيقة. المدى المعتاد أوسع من ذلك بكثير، والقيمة هنا بعيدة عنه، وهذا سبب لمراجعة الفيديو أو إعادة القياس لا حكم على حالتك.` });
   }
   if (m.speed !== null && m.speed < 0.6) {
-    out.push({ title: 'سرعة المشي منخفضة', body: `السرعة المقاسة ${fmt(m.speed, 2)} م/ث. المشي المعتاد للبالغين أسرع من ذلك عادةً.` });
+    out.push({ title: 'السرعة أقل من مدى فئتك', body: `السرعة المقاسة ${fmt(m.speed, 2)} م/ث. المشي المعتاد للبالغين أسرع من ذلك عادةً، والسرعة تتأثر بالمعايرة أكثر من غيرها.` });
   }
-  if (m.asym !== null && m.asym > 0.12) {
+  if (m.asym !== null && m.asym > 0.10) {
     out.push({ title: 'فرق ملحوظ بين الجانبين', body: `زمن الخطوة يختلف بين القدمين بنسبة ${Math.round(m.asym * 100)}%، وهي أكبر من دقة القياس نفسها.` });
   }
   if (m.trunk !== null && m.trunk > 15) {
@@ -3490,7 +3852,7 @@ function evidenceCard(r) {
     <input type="range" id="evRange" min="0" max="${Math.max(0, ev.count - 1)}" value="${ev.index}" style="width:100%">
     <label class="hint" style="display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;cursor:pointer">
       <input type="checkbox" id="evMask"${state.maskFace ? ' checked' : ''} style="margin-top:4px">
-      <span>تمويه الوش وأعلى الصدر في اللوحتين. الاختيار ده بيمشي على الصور اللي بتنزّلها وعلى التقرير كمان.</span>
+      <span>تمويه الوش فقط في اللوحتين. الاختيار ده بيمشي على الصور اللي بتنزّلها وعلى التقرير كمان.</span>
     </label>
     <button class="btn ghost" id="evSaveBtn" style="margin-top:10px">تنزيل الصورتين</button>
     <p class="hint" style="margin:6px 0 0">الملف جاهز ترفعه في أي مكان تحتفظ بملفاتك فيه. الاسم هو وقت الجلسة.</p>
@@ -3521,6 +3883,11 @@ function renderResults(r) {
       unsteady: 'الكاميرا لم تكن ثابتة أثناء التصوير. ضع الهاتف على حامل أو شيء ثابت، ولا تحمله بيدك.',
       'body-out': 'أجزاء من الجسم خرجت من الإطار (الرأس أو القدمان). أبعد الهاتف حتى يظهر الجسم كامل طوال المشي.',
       'too-close': 'الشخص قريب جداً من الكاميرا وأطرافه تخرج من الإطار. أبعد الهاتف.',
+      'head-hidden': 'الرأس لم يظهر في معظم الإطارات، فلا يمكن تقدير طول الشخص ولا نسبة حجمه. أبعد الهاتف أو ارفعه حتى يدخل الرأس.',
+      'two-people': 'أكثر من شخص في الإطار. صوّر شخصاً واحداً فقط، كما يشترط الدليل: أي شخص آخر يغيّر الهيكل الذي نتبعه.',
+      'wrong-view-side': 'هذا الفيديو مصوَّر من الجانب، وليس بالاتجاه الذي اخترته. اختر «جانبي» أو أعد التصوير من الاتجاه الصحيح.',
+      'wrong-view-front': 'هذا الفيديو مصوَّر من الأمام، وليس بالاتجاه الذي اخترته. اختر «أمامي» أو أعد التصوير.',
+      'wrong-view-back': 'هذا الفيديو مصوَّر من الخلف، وليس بالاتجاه الذي اخترته. اختر «خلفي» أو أعد التصوير.',
     };
     parts.push(`<div class="verdict bad">
       <h3>لم نُصدر أرقاماً لهذا الفيديو</h3>
@@ -3661,16 +4028,16 @@ function renderResults(r) {
         <p>هذه إشارة إلى أن رقماً واحداً أو أكثر بعيد عن المعتاد، وليست تشخيصاً ولا حكماً على حالتك. إن كان هذا تغيراً جديداً أو مصحوباً بألم أو ضعف أو تعثّر، فاعرض الأمر على طبيب أو أخصائي علاج طبيعي.</p>
       </div>`);
     } else {
-      parts.push(`<div class="verdict ok"><h3>لا شيء في هذه الأرقام يستدعي عرضاً على مختص</h3>
-        <p>هذا لا يعني أن مشيتك طبيعية، ولا يستبعد وجود مشكلة. التطبيق لا يفحص المفاصل ولا يشخّص، وقد يكون الفيديو نفسه هو سبب أي رقم غير متوقع.</p></div>`);
+      parts.push(`<div class="verdict ok"><h3>لا شيء في هذه الأرقام يتجاوز حداً نعرفه</h3>
+        <p>هذا ليس حكماً على مشيتك ولا يستبعد وجود مشكلة: التطبيق لا يفحص المفاصل ولا يشخّص، والحدود التي يقارن بها عامة وليست لك وحدك، وقد يكون الفيديو نفسه سبب أي رقم غير متوقع. إن كان عندك ألم أو تعثّر أو تغيّر جديد، فالفيديو لا يستبعده.</p></div>`);
     }
 
     if (m.asym !== null) {
-      const level = m.asym < 0.05 ? 'لا فرق واضح بين الجانبين' : (m.asym <= 0.12 ? 'فرق بسيط بين الجانبين' : 'فرق ملحوظ بين الجانبين');
+      const level = m.asym < 0.05 ? 'لا فرق واضح بين الجانبين' : (m.asym <= 0.10 ? 'فرق بسيط بين الجانبين' : 'فرق ملحوظ بين الجانبين');
       parts.push(`<div class="card"><h3>الفرق بين الجانبين</h3>
         <p style="margin:0 0 6px">${level}. زمن الخطوة اليسرى ${fmt(m.stepTimeL, 2)} ث، واليمنى ${fmt(m.stepTimeR, 2)} ث.</p>
         <p class="hint" style="margin:0 0 6px">زمن الخطوة = الزمن من ملامسة قدم للأرض إلى ملامسة القدم الأخرى.</p>
-        <p class="hint">دقة هذا القياس تقارب حجم الفرق نفسه، لذلك يُعرض كاتجاه لا كنسبة مئوية.</p></div>`);
+        <p class="hint">دقة هذا القياس تقارب حجم الفرق نفسه، فالرقم تقديري والاتجاه الذي يتكرر أهم منه.</p></div>`);
     }
   }
 
@@ -3804,6 +4171,20 @@ function reportRows(r) {
   return rows;
 }
 
+/* roundRect is missing on iOS below 16.4 and Chrome below 99, and a throw here
+ * made the report button do nothing at all. Draw the same shape by hand there. */
+function rrPath(g, x, y, w, h, r) {
+  if (typeof g.roundRect === 'function') { g.beginPath(); g.roundRect(x, y, w, h, r); return; }
+  const q = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + q, y);
+  g.arcTo(x + w, y, x + w, y + h, q);
+  g.arcTo(x + w, y + h, x, y + h, q);
+  g.arcTo(x, y + h, x, y, q);
+  g.arcTo(x, y, x + w, y, q);
+  g.closePath();
+}
+
 function makeReportCanvas(r) {
   const W = 1080;
   const pad = 64;
@@ -3839,7 +4220,7 @@ function makeReportCanvas(r) {
   const ev = state.evidence && state.evidence.ok && state.evidence.imgClean && state.evidence.imgSkel
     && state.evidence.imgClean.complete && state.evidence.imgSkel.complete ? state.evidence : null;
   const evBlock = ev ? Math.round(((W - 2 * pad - 26) / 2) * 1.25) + 150 : 0;
-  const H = 300 + 130 + (rows.length + extra.length) * 86 + 90 + cond.length * 52 + 80 + caveats.length * 52 + 190 + evBlock;
+  const H = 300 + 130 + (rows.length + extra.length) * 86 + 90 + cond.length * 52 + 80 + caveats.length * 52 + 260 + evBlock;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -3857,7 +4238,7 @@ function makeReportCanvas(r) {
 
   // disclaimer band
   g.fillStyle = '#f6e9d8';
-  g.beginPath(); g.roundRect(pad, 206, W - 2 * pad, 118, 20); g.fill();
+  rrPath(g, pad, 206, W - 2 * pad, 118, 20); g.fill();
   g.fillStyle = '#8a4b12'; g.font = `700 34px ${FONT_STACK}`;
   g.fillText('ليست تقريراً طبياً ولا تشخيصاً', R - 28, 258);
   g.font = `400 28px ${FONT_STACK}`;
@@ -3866,7 +4247,7 @@ function makeReportCanvas(r) {
   let y = 396;
   for (const [k, v] of [...rows, ...extra]) {
     g.fillStyle = '#ffffff';
-    g.beginPath(); g.roundRect(pad, y - 48, W - 2 * pad, 74, 16); g.fill();
+    rrPath(g, pad, y - 48, W - 2 * pad, 74, 16); g.fill();
     g.fillStyle = '#3a3a38'; g.font = `400 31px ${FONT_STACK}`;
     g.textAlign = 'right'; g.fillText(k, R - 26, y);
     g.fillStyle = '#1e1e1c'; g.font = `600 31px ${FONT_STACK}`;
@@ -3953,7 +4334,8 @@ async function saveEvidencePair(btn) {
 
 async function shareReport(r) {
   const btn = $('reportBtn');
-  const c = makeReportCanvas(r);
+  let c;
+  try { c = makeReportCanvas(r); } catch (e) { if (btn) btn.textContent = 'تعذّر إنشاء التقرير على هذا المتصفح'; return; }
   const name = exportName('report');
   const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
   if (!blob) return;
@@ -4371,7 +4753,7 @@ function renderHistory() {
     if (h.stepTime !== null && h.stepTime !== undefined) bits.push(`زمن الخطوة ${h.stepTime.toFixed(2)} ث`);
     if (h.speed !== null && h.speed !== undefined) bits.push(`السرعة ${h.speed.toFixed(2)} م/ث`);
     if (h.asym !== null && h.asym !== undefined) bits.push(`الفرق ${Math.round(h.asym * 100)}%`);
-    return `<div class="card" style="padding:12px 14px"><div class="row"><span class="k">${ds}</span><span class="v">${h.view === 'side' ? 'جانبي' : 'أمامي'}</span></div>
+    return `<div class="card" style="padding:12px 14px"><div class="row"><span class="k">${ds}</span><span class="v">${{ side: 'جانبي', front: 'أمامي', back: 'خلفي' }[h.view] || 'جانبي'}</span></div>
       <p class="hint" style="margin:6px 0 0">${bits.join(' · ') || 'أرقام غير مكتملة'}</p></div>`;
   }).join('');
   list.innerHTML = rows + `<button class="btn ghost" id="histExportBtn" style="margin-top:10px">تصدير السجل (JSON)</button>`;
@@ -4641,7 +5023,8 @@ const params = new URLSearchParams(location.search);
 if (params.get('demo') === '1') {
   document.documentElement.dataset.demo = '1';
 }
-window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret };
+applyLang(LANG);
+window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret, applyLang, t, ar2en: AR2EN, S, translateDom, get lang() { return LANG; } };
 
 </script>
 </body>
