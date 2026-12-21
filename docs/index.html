@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-sNzz2kCIZkHheilEPlT62tIHozZK2IL1/UH1JunWCbQ=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-QpgUFwwsghB9nWe8Sv4j7Oad8CbFAyRoh0be4L6uaM0=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -1138,6 +1138,13 @@ const ASYM_TEXT = {
   marked: 'فرق ملحوظ بين الجانبين',
   unknown: 'الفرق بين الجانبين غير متاح',
 };
+const ASYM_TEXT_EN = {
+  none: 'No clear difference between sides',
+  mild: 'A small difference between sides',
+  marked: 'A marked difference between sides',
+  unknown: 'Difference between sides unavailable',
+};
+const asymText = (v) => (LANG === 'en' ? ASYM_TEXT_EN[asymLevel(v)] : ASYM_TEXT[asymLevel(v)]);
 
 function statusOf(value, mean, sd) {
   if (value === null || value === undefined || !isFinite(value)) return 'unknown';
@@ -1425,8 +1432,13 @@ export function trustRows(result) {
   if (has(m.shoulder)) add('ميل الكتفين', `${Math.round(m.shoulder)}°`, 'medium', 'الكاميرا تخطئ نحو 5 درجات في الزوايا، فأي فرق أقل من ذلك لا يعني شيئاً وحده.');
   if (has(m.obliquity)) add('ميل الحوض', `${Math.round(m.obliquity)}°`, 'medium', 'نفس قاعدة الخمس درجات: ما دونها داخل خطأ الكاميرا.');
   if (m.kneeFlex && (has(m.kneeFlex.l) || has(m.kneeFlex.r))) {
-    add('أكبر ثني للركبة', `${m.kneeFlex.l !== null ? Math.round(m.kneeFlex.l) : '—'}° / ${m.kneeFlex.r !== null ? Math.round(m.kneeFlex.r) : '—'}°`, 'low',
-      'زاوية ثنائية الأبعاد من جهة واحدة، والرجل البعيدة عن الكاميرا أقل دقة؛ الهامش نحو ±10 درجات، والفرق بين الجانبين أهم من الرقم.');
+    const both = has(m.kneeFlex.l) && has(m.kneeFlex.r);
+    const shown = both
+      ? `${Math.round(m.kneeFlex.l)}° / ${Math.round(m.kneeFlex.r)}°`
+      : `${Math.round(has(m.kneeFlex.l) ? m.kneeFlex.l : m.kneeFlex.r)}°`;
+    add('أكبر ثني للركبة', shown, 'low', both
+      ? 'زاوية ثنائية الأبعاد من جهة واحدة، والرجل البعيدة عن الكاميرا أقل دقة؛ الهامش نحو ±10 درجات، والفرق بين الجانبين أهم من الرقم.'
+      : 'ساق واحدة فقط كانت واضحة في المقطع، فلا يُعرض فرق بين الجانبين هنا؛ الرقم المفرد تقديري بهامش نحو ±10 درجات.');
   }
   if (m.knee || m.footRot) add('وضع الركبة واتجاه القدم', 'اتجاه لا زاوية', 'low', 'الفيديو يفرّق بين اتجاه داخل وخارج، ولا يعطي درجة؛ القياس السريري هو الذي يحددها.');
   if (has(m.asym)) add('الفرق بين الجانبين', `${Math.round(m.asym * 100)}%`, 'medium', 'يُعرض كاتجاه لا كنسبة دقيقة؛ خطأ القياس يقارب حجم الفرق نفسه.');
@@ -1648,6 +1660,13 @@ function computeMetrics(frames, ctx) {
    * dressed as findings. */
   const lowRes = !(subjectPx >= 120);
   const lowFps = targetFps < 25;
+  /* A foot whose own arc is shallower than 6% of the subject's height was
+   * never really seen: in a side view the near leg hides the far one, its arc
+   * comes out shallow and its contacts land late. Reproduced on a synthetic
+   * walker: both feet lifting 70 px gave 0.9% asymmetry, the far foot lifting
+   * 20 px with a 15 px baseline offset gave 29%. */
+  const swingAmp = { l: pct(yl, 0.90) - pct(yl, 0.05), r: pct(yr, 0.90) - pct(yr, 0.05) };
+  const ampOK = { l: swingAmp.l >= subjectPx * 0.06, r: swingAmp.r >= subjectPx * 0.06 };
   const { on, events } = contacts(frames, yl, yr, liftThr);
 
   const strikes = [...events.l.filter((e) => e.type === 'strike').map((e) => ({ ...e, side: 'l' })),
@@ -1975,29 +1994,31 @@ function computeMetrics(frames, ctx) {
         if (flex > -15 && flex < 150) per[side].push(flex);
       }
     }
-    const peak = (arr) => (arr.length >= 8 && !lowRes ? pct(arr, 0.95) : null);
-    const pl = peak(per.l), pr = peak(per.r);
-    if (pl !== null && pr !== null && (pl >= 10 || pr >= 10)) {
-      kneeFlex = { l: pl, r: pr, diff: (pl !== null && pr !== null) ? Math.abs(pl - pr) : null, frames: per.l.length + per.r.length };
+    /* The same gate as the feet: the far leg's arc is hidden by the near one,
+     * and a knee angle read off a leg that barely moved is not a measurement.
+     * A single clear leg can be reported on its own; a difference cannot. */
+    const peak = (arr, ok) => (ok && arr.length >= 8 && !lowRes ? pct(arr, 0.95) : null);
+    const pl = peak(per.l, ampOK.l), pr = peak(per.r, ampOK.r);
+    if ((pl !== null && pl >= 10) || (pr !== null && pr >= 10)) {
+      kneeFlex = {
+        l: pl, r: pr,
+        diff: (pl !== null && pr !== null) ? Math.abs(pl - pr) : null,
+        withheld: (pl === null || pr === null) ? 'far-leg' : null,
+        frames: per.l.length + per.r.length,
+      };
     } else {
       kneeFlexReason = 'legs-hidden';
     }
   }
 
-  /* A foot whose own arc is shallower than 6% of the subject's height was
-   * never really seen: in a side view the near leg hides the far one, its arc
-   * comes out shallow and its contacts land late. Reproduced on a synthetic
-   * walker: both feet lifting 70 px gave 0.9% asymmetry, the far foot lifting
-   * 20 px with a 15 px baseline offset gave 29%. */
-  const swingAmp = { l: pct(yl, 0.90) - pct(yl, 0.05), r: pct(yr, 0.90) - pct(yr, 0.05) };
-  const ampOK = { l: swingAmp.l >= subjectPx * 0.06, r: swingAmp.r >= subjectPx * 0.06 };
-
   const stepL = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'l'));
   const stepR = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'r'));
   /* And a side view never splits the legs: the overlap is the whole problem,
    * so the per-side times are withheld there whatever the arcs look like. */
-  const asym = (frontal && !lowRes && ampOK.l && ampOK.r && isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0)
-    ? Math.abs(stepL - stepR) / ((stepL + stepR) / 2) : null;
+  /* Both sides or neither: a lone per-side figure with no partner reads as a
+   * comparison against nothing. */
+  const pairOK = frontal && ampOK.l && ampOK.r && isFinite(stepL) && isFinite(stepR) && stepL > 0 && stepR > 0;
+  const asym = (pairOK && !lowRes) ? Math.abs(stepL - stepR) / ((stepL + stepR) / 2) : null;
 
   /* full body in frame: head, hips and both feet visible and inside the edges */
   const inFrame = frames.filter((f) => {
@@ -2092,8 +2113,8 @@ function computeMetrics(frames, ctx) {
       stepLength: ok ? stepLength : null,
       trunk: ok ? trunk : null,
       asym: ok ? asym : null,
-      stepTimeL: ok && frontal && ampOK.l && isFinite(stepL) ? stepL : null,
-      stepTimeR: ok && frontal && ampOK.r && isFinite(stepR) ? stepR : null,
+      stepTimeL: ok && pairOK ? stepL : null,
+      stepTimeR: ok && pairOK ? stepR : null,
       stepWidth: ok ? stepWidth : null,
       sway: ok ? swayRatio : null,
       stepLengthL: ok ? stepLenL : null,
@@ -2575,6 +2596,39 @@ const I18N_B = {
   b137: ["أداة معلوماتية تقديرية، لا تُغني عن تقييم مختص", "An estimation tool; it does not replace a professional's assessment"],
   b138: ["مِشية — تقرير جلسة", "Mishi — session report"],
   b139: ["لا شيء يُرفع تلقائياً، والفيديو نفسه لم يترك الجهاز. أي صورة تُصدَّر تروح للمكان اللي تتبعتله.", "Nothing is uploaded automatically and the video never left the device. Any image you export goes wherever you send it."],
+  b140: ["فرق ملحوظ بين الجانبين.", "A marked difference between sides."],
+  b141: ["الرقم من العرض الأمامي؛ العرض الجانبي لا يصلح لهذا القياس.", "The number comes from the front view; a side view cannot give this measurement."],
+  b142: ["الرقم من العرض الخلفي؛ العرض الجانبي لا يصلح لهذا القياس.", "The number comes from the rear view; a side view cannot give this measurement."],
+  b143: ["هذا فيديو أمامي: زمن الارتكاز وطول الخطوة والسرعة وثني الركبة غير متاحة، لأنها تحتاج عرضاً جانبي.", "This is a front view: stance time, step length, speed and knee bend are unavailable because they need a side view."],
+  b144: ["عالية", "high"],
+  b145: ["متوسطة", "medium"],
+  b146: ["منخفضة", "low"],
+  b147: ["لا تنتظر إن ظهر أي من هذه: ضعف مفاجئ أو تنميل في ساق أو جانب واحد، أو تعثّر متكرر بلا سبب واضح. ألم في الورك أو الركبة أو القدم عند المشي، أو تورّم جديد. تغيّر في الكلام أو الرؤية أو توازن الجسم مع تغيّر المشي. سقوط في الفترة الأخيرة، أو دوخة عند الوقوف.", "Do not wait if any of these appears: sudden weakness or numbness in a leg or on one side, or repeated tripping without a clear reason. Pain in the hip, knee or foot when walking, or new swelling. A change in speech, vision or balance together with a change in walking. A recent fall, or dizziness on standing."],
+  b148: ["هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يغني عن تقييم مختص. لا شيء يُرفع تلقائياً، والفيديو نفسه لا يترك الجهاز أبداً. أي صورة تصدّرها أو تشاركها تروح للمكان اللي تبعتهوله بنفسك.", "This app is an information tool, not a medical device, and does not replace a professional's assessment. Nothing is uploaded automatically and the video never leaves the device. Any image you export or share goes wherever you send it yourself."],
+  b149: ["الركبة اليسرى تميل قليلاً إلى الخارج، وهو انحراف بسيط قريب من دقة القياس. الفيديو لا يقيس زاوية التقوس؛ القياس السريري هو الذي يحددها.", "The left knee drifts slightly outward, a small deviation close to the measurement precision. Video does not measure the bowing angle; a clinical measurement is what determines it."],
+  b150: ["وضع الركبة اليمنى داخل حدود دقة القياس: لا نرى انحرافاً واضحاً للداخل أو للخارج في هذه الجلسة.", "The right knee sits within the measurement precision: no clear inward or outward deviation in this session."],
+  b151: ["وضع الركبة اليسرى داخل حدود دقة القياس: لا نرى انحرافاً واضحاً للداخل أو للخارج في هذه الجلسة.", "The left knee sits within the measurement precision: no clear inward or outward deviation in this session."],
+  b152: ["الركبة اليمنى تميل قليلاً إلى الخارج، وهو انحراف بسيط قريب من دقة القياس. الفيديو لا يقيس زاوية التقوس؛ القياس السريري هو الذي يحددها.", "The right knee drifts slightly outward, a small deviation close to the measurement precision. Video does not measure the bowing angle; a clinical measurement is what determines it."],
+  b153: ["القدم اليسرى تشير قليلاً إلى الخارج، وهو التفاف بسيط قريب من دقة القياس. الفيديو لا يقيس زاوية الالتفاف؛ الفحص السريري هو الذي يحددها.", "The left foot points slightly outward, a small turn close to the measurement precision. Video does not measure the turn angle; a clinical examination is what determines it."],
+  b154: ["القدم اليمنى تشير قليلاً إلى الخارج، وهو التفاف بسيط قريب من دقة القياس. الفيديو لا يقيس زاوية الالتفاف؛ الفحص السريري هو الذي يحددها.", "The right foot points slightly outward, a small turn close to the measurement precision. Video does not measure the turn angle; a clinical examination is what determines it."],
+  b155: ["اتجاه القدم اليمنى داخل حدود دقة القياس: لا نرى التفافاً واضحاً للداخل أو للخارج في هذه الجلسة.", "Right foot direction is within the measurement precision: no clear inward or outward turn in this session."],
+  b156: ["اتجاه القدم اليسرى داخل حدود دقة القياس: لا نرى التفافاً واضحاً للداخل أو للخارج في هذه الجلسة.", "Left foot direction is within the measurement precision: no clear inward or outward turn in this session."],
+  b158: ["الفرق بين الجانبين لا يُقاس من العرض الجانبي: الساقان تتراكبان، فلا يمكن نسب كل خطوة لقدمها. صوّر من الأمام أو من الخلف لهذا الرقم.", "The difference between sides cannot be measured from a side view: the legs overlap, so each step cannot be assigned to its foot. Film from the front or the back for this number."],
+  b159: ["الفرق بين الجانبين غير متاح: إحدى القدمين لم تكن واضحة في المقطع، أو دقة الفيديو منخفضة.", "The difference between sides is unavailable: one foot was not clear in the clip, or the video resolution is low."],
+  b161: ["انحراف واضح يستحق قياساً", "A clear deviation worth measuring"],
+  b162: ["ميل بسيط قريب من حد القياس", "A slight lean close to the measurement limit"],
+  b163: ["التفاف واضح يستحق قياساً", "A clear turn worth measuring"],
+  b164: ["التفاف بسيط قريب من حد القياس", "A slight turn close to the measurement limit"],
+  b165: ["نمط غير متماثل واضح", "A clearly uneven pattern"],
+  b166: ["فرق بسيط قريب من حد القياس", "A small difference close to the measurement limit"],
+  b167: ["وضع الركبة (من الأمام)", "Knee alignment (from the front)"],
+  b168: ["اتجاه القدم (من الأمام)", "Foot direction (from the front)"],
+  b169: ["التماثل بين الجانبين", "Symmetry between sides"],
+  b170: ["مِشية — تحليل المشي", "Mishi — gait analysis"],
+  b171: ["أرقام تقديرية من فيديو هاتف، وليست تشخيصاً طبياً", "Estimates from a phone video, not a medical diagnosis"],
+  b172: ["الفيديو لم يترك الهاتف — mishi", "The video never left the phone — mishi"],
+  b160: ["الفرق بين الجانبين غير متاح: يحتاج تصويراً أمامياً أو خلفياً.", "The difference between sides is unavailable: it needs a front or rear view."],
+  b157: ["كاميرا الهاتف تخطئ نحو 5 درجات في الزوايا حتى في تصوير جيد (Yang & Park، Bioengineering 2024). أي فرق أصغر من ذلك لا يعني شيئاً وحده.", "A phone camera is off by about 5 degrees on angles even in a good clip (Yang & Park, Bioengineering 2024). Any smaller difference means nothing on its own."],
 };
 
 /* ---- language: Arabic (default) and English, switchable at any time ----
@@ -2582,7 +2636,7 @@ const I18N_B = {
  * t('id') and the static markup is translated by walking its text nodes with
  * the same table, so one list feeds both and nothing can drift.
  */
-const LANG_UI = false;   // flip to true only when every string is translated
+const LANG_UI = true;    // every screen, the report and the clip are translated
 const LANG_KEY = 'mishi.lang';
 /* Sentence shapes with numbers in them: match on the shape, put the numbers back. */
 const I18N_PAT = [
@@ -2622,6 +2676,34 @@ const I18N_PAT = [
   ["{}%", "{}%"],
   ["أعد نفس القياس بنفس الإعداد بعد أسبوعين إلى أربعة: {} هو هامش الخطأ، فأي تغيير أصغر منه لا يُعتد به.", "Repeat the same measurement with the same setup in two to four weeks: {} is the error band, so any smaller change does not count."],
   ["لا تنتظر إن ظهر أي من هذه: {}", "Do not wait if any of these appears: {}"],
+  ["الإطار عند {} ثانية: الجسم كامل داخل الإطار، ثقة النقاط {}%، أقل حركة بين الإطارات، في منتصف الارتكاز على القدم.", "Frame at {} s: the whole body is inside the frame, landmark confidence {}%, least motion between frames, mid-stance on the foot."],
+  ["الإطار عند {} ثانية: الجسم كامل داخل الإطار، ثقة النقاط {}%، حركة قليلة بين الإطارات، في منتصف الارتكاز على القدم.", "Frame at {} s: the whole body is inside the frame, landmark confidence {}%, little motion between frames, mid-stance on the foot."],
+  ["الإطار عند {} ثانية: الجسم كامل داخل الإطار، ثقة النقاط {}%، أقل حركة بين الإطارات، بين خطوتين.", "Frame at {} s: the whole body is inside the frame, landmark confidence {}%, least motion between frames, between two steps."],
+  ["الإطار عند {} ثانية: الجسم كامل داخل الإطار، ثقة النقاط {}%، حركة قليلة بين الإطارات، بين خطوتين.", "Frame at {} s: the whole body is inside the frame, landmark confidence {}%, little motion between frames, between two steps."],
+  ["{} ± {} خطوة/دقيقة", "{} ± {} steps/min"],
+  ["{} ± {} ث", "{} ± {} s"],
+  ["{} ± {} م/ث", "{} ± {} m/s"],
+  ["{} ± {} م", "{} ± {} m"],
+  ["{} ± {} درجة", "{} ± {}°"],
+  ["{} ± {}", "{} ± {}"],
+  ["± {} خطوة/دقيقة", "± {} steps/min"],
+  ["± {} ث", "± {} s"],
+  ["± {} م/ث", "± {} m/s"],
+  ["± {} م", "± {} m"],
+  ["{} خطوة/دقيقة", "{} steps/min"],
+  ["{} درجة", "{}°"],
+  ["{} درجات", "{}°"],
+  ["الحد {} درجات", "limit {}°"],
+  ["حد الخطأ {}°", "error limit {}°"],
+  ["— ثقة عالية.", "— high confidence."],
+  ["— ثقة متوسطة.", "— medium confidence."],
+  ["— ثقة منخفضة.", "— low confidence."],
+  ["المعايرة: مسافة أرضية {} م", "calibration: ground distance {} m"],
+  ["المعايرة: طول الشخص {} سم", "calibration: body height {} cm"],
+  ["فرق ملحوظ بين الجانبين. زمن الخطوة اليسرى {} ث، واليمنى {} ث.", "A marked difference between sides. Left step time {} s, right {} s."],
+  ["أعد نفس القياس بنفس الإعداد بعد أسبوعين إلى أربعة: الإيقاع ± {}، السرعة ± {} م/ث، طول الخطوة ± {} م هو هامش الخطأ، فأي تغيير أصغر منه لا يُعتد به.", "Repeat the same measurement with the same setup in two to four weeks: cadence ± {}, speed ± {} m/s, step length ± {} m is the error band, so any smaller change does not count."],
+  ["المدى المرجعي للفئة العمرية: البالغين (مجمّع من فئات الدراسة) (مجمّع من فئات الدراسة) — لم تُدخل عمراً، لذلك استُخدم مدى البالغين المجمّع. المصدر: Mobbs وآخرون، Sensors 2025.", "Age-band reference range: adults (pooled across the study's bands) — no age entered, so the pooled adult range was used. Source: Mobbs et al., Sensors 2025."],
+  ["المدى المرجعي للفئة العمرية: البالغين (مجمّع من فئات الدراسة) — لم تُدخل عمراً، لذلك استُخدم مدى البالغين المجمّع. المصدر: Mobbs وآخرون، Sensors 2025.", "Age-band reference range: adults (pooled across the study's bands) — no age entered, so the pooled adult range was used. Source: Mobbs et al., Sensors 2025."],
 ];
 
 const S = Object.assign({}, I18N_A, I18N_B, I18N_C, I18N_D, I18N_E);
@@ -2635,7 +2717,10 @@ for (const k in S) if (S[k][0] && S[k][1]) AR2EN[S[k][0]] = S[k][1];
  * and "من 80 إلى 120" hit one entry. */
 const NUM_MARK = '\u0001';
 const shape = (str) => str.replace(/[0-9][0-9.,]*/g, NUM_MARK);
-const PATS = I18N_PAT.map(([ar, en]) => ({ ar, en, key: shape(ar) }));
+/* The patterns spell their numbers as {} while a real sentence carries digits,
+ * so both sides go through the same substitution before they are compared.
+ * Without this every numeric sentence fell through and stayed Arabic. */
+const PATS = I18N_PAT.map(([ar, en]) => ({ ar, en, key: shape(ar).replace(/\{\}/g, NUM_MARK) }));
 const PAT_BY_KEY = {};
 for (const p of PATS) PAT_BY_KEY[p.key] = p;
 function trShape(str) {
@@ -3098,7 +3183,12 @@ function sessionSummary() {
   const frontIdx = ss.plan.map((p, i) => (p.view === 'front' || p.view === 'back' ? i : -1)).filter((i) => i >= 0);
   const fronts = frontIdx.map((i) => ss.results[i]).filter((x) => x && x.ok && x.metrics && x.metrics.stepTimeL !== null && x.metrics.stepTimeR !== null);
   let mirror = '';
-  if (fronts.length === 2) {
+  if (fronts.length < 2) {
+    const anyFrontal = frontIdx.some((i) => ss.results[i] && ss.results[i].ok);
+    if (anyFrontal) {
+      mirror = '<p class="hint">فحص انعكاس المرايا يحتاج أزمنة القدمين من اللقطة الأمامية واللقطة الخلفية معاً، ولم يعطِ المقطعان رقماً لكل قدم هذه المرة، فلم يُجرَ الفحص.</p>';
+    }
+  } else {
     const d = fronts.map((x) => x.metrics.stepTimeL - x.metrics.stepTimeR);
     if (Math.sign(d[0]) !== Math.sign(d[1]) && Math.abs(d[0]) > 0.02 && Math.abs(d[1]) > 0.02) {
       mirror = '<p class="hint" style="color:#8a3d12">اتجاه الفرق بين الجانبين اختلف بين اللقطة الأمامية واللقطة الخلفية. غالباً ده انعكاس مرايا في الكاميرا أو اختلاف زاوية: راجع أن اليمين والشمال مش متبدلين، وأعد اللقطة لو مش متأكد.</p>';
@@ -4336,8 +4426,8 @@ function renderResults(r) {
       ${metricCard('ميل الجذع', m.trunk, '°', b.trunk, 0, 'من العرض الجانبي فقط')}
       ${metricCard('ميل الكتفين', m.shoulder, '°', b.shoulder, 0, 'من العرض الأمامي أو الخلفي فقط')}
       ${metricCard('ميل الحوض', m.obliquity, '°', b.obliquity, 0, 'من العرض الأمامي أو الخلفي فقط')}
-      ${metricCard('أكبر ثني للركبة اليسرى', m.kneeFlex ? m.kneeFlex.l : null, '°', b.kneeFlex, 0, 'من العرض الجانبي فقط')}
-      ${metricCard('أكبر ثني للركبة اليمنى', m.kneeFlex ? m.kneeFlex.r : null, '°', b.kneeFlex, 0, 'من العرض الجانبي فقط')}
+      ${metricCard('أكبر ثني للركبة اليسرى', m.kneeFlex ? m.kneeFlex.l : null, '°', b.kneeFlex, 0, m.kneeFlex && m.kneeFlex.withheld && !m.kneeFlex.l ? 'غير متاح: الساق اليسرى لم تكن واضحة في المقطع' : 'من العرض الجانبي فقط')}
+      ${metricCard('أكبر ثني للركبة اليمنى', m.kneeFlex ? m.kneeFlex.r : null, '°', b.kneeFlex, 0, m.kneeFlex && m.kneeFlex.withheld && !m.kneeFlex.r ? 'غير متاح: الساق اليمنى لم تكن واضحة في المقطع' : 'من العرض الجانبي فقط')}
     </div>`);
 
     if (r.view === 'front') {
@@ -4599,7 +4689,13 @@ function reportRows(r) {
   push('ميل الحوض', fmtv(m.obliquity, 0, 'درجة', b.obliquity));
   if (m.kneeFlex && m.kneeFlex.l !== null && m.kneeFlex.l !== undefined) push('أكبر ثني للركبة اليسرى', fmtv(m.kneeFlex.l, 0, 'درجة', b.kneeFlex));
   if (m.kneeFlex && m.kneeFlex.r !== null && m.kneeFlex.r !== undefined) push('أكبر ثني للركبة اليمنى', fmtv(m.kneeFlex.r, 0, 'درجة', b.kneeFlex));
-  if (m.asym !== null && m.asym !== undefined) push(`الفرق بين الجانبين (من العرض ${r.meta.asymView === 'back' ? 'الخلفي' : 'الأمامي'})`, `${Math.round(m.asym * 100)}% — ${ASYM_TEXT[asymLevel(m.asym)]}`);
+  if (m.asym !== null && m.asym !== undefined) {
+    const back = r.meta.asymView === 'back';
+    const label = LANG === 'en'
+      ? `Difference between sides (from the ${back ? 'rear' : 'front'} view)`
+      : `الفرق بين الجانبين (من العرض ${back ? 'الخلفي' : 'الأمامي'})`;
+    push(label, `${Math.round(m.asym * 100)}% — ${asymText(m.asym)}`);
+  }
   if (m.stepWidth !== null && m.stepWidth !== undefined) push('عرض قاعدة المشي (نسبي)', `${m.stepWidth.toFixed(2)} × عرض الحوض`);
   if (m.sway !== null && m.sway !== undefined) push('التأرجح الجانبي (نسبي)', `${m.sway.toFixed(2)} × عرض الحوض`);
   return rows;
@@ -4617,6 +4713,14 @@ function rrPath(g, x, y, w, h, r) {
   g.arcTo(x, y + h, x, y, q);
   g.arcTo(x, y, x + w, y, q);
   g.closePath();
+}
+
+/* Canvas text is not part of the DOM, so the screen's translation pass never
+ * reaches it. Everything drawn goes through the same dictionary here. */
+function cx(t) {
+  if (LANG !== 'en') return String(t);
+  const k = String(t).trim();
+  return AR2EN[k] || trShape(k) || k;
 }
 
 /* canvas has no wrapping: a long line simply runs off the edge */
@@ -4639,10 +4743,22 @@ function makeReportCanvas(r) {
   const pad = 64;
   const rows = reportRows(r);
   const cal = r.meta.calibration || { mode: 'none', confidence: 'none' };
-  const calLabel = cal.mode === 'ground' ? `مسافة أرضية ${fmt(cal.metres, 2)} م`
-    : cal.mode === 'height' ? `طول الشخص ${cal.heightCm} سم` : 'بدون معايرة';
-  const confLabel = { high: 'ثقة عالية', medium: 'ثقة متوسطة', low: 'ثقة منخفضة', none: 'لا توجد' }[cal.confidence] || 'لا توجد';
-  const cond = [
+  const en = LANG === 'en';
+  const calLabel = en
+    ? (cal.mode === 'ground' ? `ground distance ${fmt(cal.metres, 2)} m`
+      : cal.mode === 'height' ? `body height ${cal.heightCm} cm` : 'no calibration')
+    : (cal.mode === 'ground' ? `مسافة أرضية ${fmt(cal.metres, 2)} م`
+      : cal.mode === 'height' ? `طول الشخص ${cal.heightCm} سم` : 'بدون معايرة');
+  const confLabel = en
+    ? ({ high: 'high confidence', medium: 'medium confidence', low: 'low confidence', none: 'none' }[cal.confidence] || 'none')
+    : ({ high: 'ثقة عالية', medium: 'ثقة متوسطة', low: 'ثقة منخفضة', none: 'لا توجد' }[cal.confidence] || 'لا توجد');
+  const cond = en ? [
+    `Filming direction: ${({ side: 'side', front: 'front', back: 'back' })[r.view] || 'side'}`,
+    `Clip length: ${r.meta.duration} s`,
+    `Steps detected: ${r.meta.steps}`,
+    `Analysis rate: ${r.meta.fps} frames/s`,
+    `Calibration: ${calLabel} (${confLabel})`,
+  ] : [
     `اتجاه التصوير: ${({ side: 'جانبي', front: 'أمامي', back: 'خلفي' })[r.view] || 'جانبي'}`,
     `مدة الفيديو: ${r.meta.duration} ث`,
     `خطوات مكتشفة: ${r.meta.steps}`,
@@ -4675,12 +4791,13 @@ function makeReportCanvas(r) {
   const paint = (g) => {
   const H = g.canvas.height;
   g.fillStyle = '#fbfaf7'; g.fillRect(0, 0, W, H);
-  g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'alphabetic';
-  const R = W - pad;
+  g.direction = en ? 'ltr' : 'rtl'; g.textAlign = en ? 'left' : 'right'; g.textBaseline = 'alphabetic';
+  const R = en ? pad : W - pad;
+  const band = en ? pad + 28 : R - 28;
 
   g.fillStyle = '#2f6b52'; g.fillRect(0, 0, W, 14);
   g.fillStyle = '#1e1e1c'; g.font = `700 54px ${FONT_STACK}`;
-  g.fillText('مِشية — تقرير جلسة', R, 116);
+  g.fillText(cx('مِشية — تقرير جلسة'), R, 116);
   const d = new Date();
   const ds = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} — ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   g.fillStyle = '#6b6a63'; g.font = `400 32px ${FONT_STACK}`;
@@ -4690,52 +4807,66 @@ function makeReportCanvas(r) {
   g.fillStyle = '#f6e9d8';
   rrPath(g, pad, 206, W - 2 * pad, 118, 20); g.fill();
   g.fillStyle = '#8a4b12'; g.font = `700 34px ${FONT_STACK}`;
-  g.fillText('ليست تقريراً طبياً ولا تشخيصاً', R - 28, 258);
+  g.fillText(cx('ليست تقريراً طبياً ولا تشخيصاً'), band, 258);
   g.font = `400 28px ${FONT_STACK}`;
-  g.fillText('أداة معلوماتية تقديرية، لا تُغني عن تقييم مختص', R - 28, 300);
+  g.fillText(cx('أداة معلوماتية تقديرية، لا تُغني عن تقييم مختص'), band, 300);
 
   let y = 396;
   for (const [k, v] of [...rows, ...extra]) {
+    g.font = `600 31px ${FONT_STACK}`;
+    const vLines = wrapLines(g, cx(v), (W - 2 * pad) * 0.48);
+    g.font = `400 31px ${FONT_STACK}`;
+    const kLines = wrapLines(g, cx(k), (W - 2 * pad) * 0.46);
+    const lines = Math.max(vLines.length, kLines.length);
+    const rowH = 74 + (lines - 1) * 36;
     g.fillStyle = '#ffffff';
-    rrPath(g, pad, y - 48, W - 2 * pad, 74, 16); g.fill();
+    rrPath(g, pad, y - 48, W - 2 * pad, rowH, 16); g.fill();
     g.fillStyle = '#3a3a38'; g.font = `400 31px ${FONT_STACK}`;
-    g.textAlign = 'right'; g.fillText(k, R - 26, y);
+    g.textAlign = en ? 'left' : 'right';
+    kLines.forEach((line, i) => g.fillText(line, en ? pad + 26 : W - pad - 26, y + i * 36));
     g.fillStyle = '#1e1e1c'; g.font = `600 31px ${FONT_STACK}`;
-    g.textAlign = 'left'; g.fillText(v, pad + 26, y);
-    y += 86;
+    g.textAlign = en ? 'right' : 'left';
+    vLines.forEach((line, i) => g.fillText(line, en ? W - pad - 26 : pad + 26, y + i * 36));
+    y += rowH + 12;
   }
-  g.textAlign = 'right';
+  g.textAlign = en ? 'left' : 'right';
 
   y += 18;
   g.fillStyle = '#1e1e1c'; g.font = `700 36px ${FONT_STACK}`;
-  g.fillText('ظروف الفيديو والمعايرة', R, y);
+  g.fillText(cx('ظروف الفيديو والمعايرة'), R, y);
   y += 52;
   g.fillStyle = '#4a4a45'; g.font = `400 29px ${FONT_STACK}`;
   for (const line of cond) { g.fillText('• ' + line, R, y); y += 52; }
 
   y += 24;
   g.fillStyle = '#1e1e1c'; g.font = `700 36px ${FONT_STACK}`;
-  g.fillText('ما لا يفعله هذا التقرير', R, y);
+  g.fillText(cx('ما لا يفعله هذا التقرير'), R, y);
   y += 52;
   g.fillStyle = '#4a4a45'; g.font = `400 29px ${FONT_STACK}`;
-  for (const line of caveats) { g.fillText('• ' + line, R, y); y += 52; }
+  for (const line of caveats) {
+    for (const part of wrapLines(g, '• ' + cx(line), W - 2 * pad)) { g.fillText(part, R, y); y += 40; }
+    y += 12;
+  }
 
   if (ev) {
     y += 40;
     g.fillStyle = '#1e1e1c'; g.font = `700 36px ${FONT_STACK}`;
-    g.fillText('صورة الإثبات', R, y);
+    g.fillText(cx('صورة الإثبات'), R, y);
     y += 44;
     const pw = (W - 2 * pad - 26) / 2, ph = pw * 1.25;
     /* original on the right, the annotated twin on the left: reading order is right to left */
     g.drawImage(ev.imgClean, pad + pw + 26, y, pw, ph);
     g.drawImage(ev.imgSkel, pad, y, pw, ph);
     g.fillStyle = '#4a4a45'; g.font = `400 26px ${FONT_STACK}`; g.textAlign = 'center';
-    g.fillText('الإطار الأصلي', pad + pw + 26 + pw / 2, y + ph + 34);
-    g.fillText('نفس الإطار مع الهيكل والقياسات', pad + pw / 2, y + ph + 34);
-    g.textAlign = 'right';
-    y += ph + 74;
+    const capA = wrapLines(g, cx('الإطار الأصلي'), pw - 8);
+    const capB = wrapLines(g, cx('نفس الإطار مع الهيكل والقياسات'), pw - 8);
+    capA.forEach((line, i) => g.fillText(line, pad + pw + 26 + pw / 2, y + ph + 34 + i * 30));
+    capB.forEach((line, i) => g.fillText(line, pad + pw / 2, y + ph + 34 + i * 30));
+    const capLines = Math.max(capA.length, capB.length);
+    g.textAlign = en ? 'left' : 'right';
+    y += ph + 40 + capLines * 30;
     g.fillStyle = '#6b6a63'; g.font = `400 25px ${FONT_STACK}`;
-    for (const line of wrapLines(g, ev.why, W - 2 * pad)) {
+    for (const line of wrapLines(g, cx(ev.why), W - 2 * pad)) {
       g.fillText(line, R, y);
       y += 34;
     }
@@ -4743,7 +4874,7 @@ function makeReportCanvas(r) {
   }
   y += 26;
   g.fillStyle = '#8a8577'; g.font = `400 26px ${FONT_STACK}`;
-  for (const line of wrapLines(g, 'لا شيء يُرفع تلقائياً، والفيديو نفسه لم يترك الجهاز. أي صورة تُصدَّر تروح للمكان اللي تتبعتله.', W - 2 * pad)) {
+  for (const line of wrapLines(g, cx('لا شيء يُرفع تلقائياً، والفيديو نفسه لم يترك الجهاز. أي صورة تُصدَّر تروح للمكان اللي تتبعتله.'), W - 2 * pad)) {
     g.fillText(line, R, y);
     y += 34;
   }
@@ -4876,29 +5007,39 @@ function drawClipFrame(g, W, H, v, data, r) {
     drawPose(g, { width: dw, height: dh }, f.lm, data.W, data.H, { onLight: false });
     g.restore();
   }
-  g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'alphabetic';
+  const en = LANG === 'en';
+  g.direction = en ? 'ltr' : 'rtl'; g.textAlign = en ? 'left' : 'right'; g.textBaseline = 'alphabetic';
   g.fillStyle = '#fbfaf7'; g.font = `700 40px ${FONT_STACK}`;
-  g.fillText('مِشية — تحليل المشي', W - 28, 58);
+  g.fillText(cx('مِشية — تحليل المشي'), en ? 28 : W - 28, 58);
   g.fillStyle = '#9a958a'; g.font = `400 23px ${FONT_STACK}`;
-  g.fillText('أرقام تقديرية من فيديو هاتف، وليست تشخيصاً طبياً', W - 28, 88);
+  g.fillText(cx('أرقام تقديرية من فيديو هاتف، وليست تشخيصاً طبياً'), en ? 28 : W - 28, 88);
   const nn = (x, d = 0, unit = '') => (x === null || x === undefined || Number.isNaN(x)) ? '—' : `${x.toFixed(d)}${unit}`;
-  const rows = [
+  const none = (x) => x === null || x === undefined;
+  const sideWord = en ? (r.meta && r.meta.asymView === 'back' ? 'rear' : 'front') : (r.meta && r.meta.asymView === 'back' ? 'خلفي' : 'أمامي');
+  const rows = en ? [
+    ['Cadence', nn(m.cadence, 0, ' steps/min')],
+    ['Step time', nn(m.stepTime, 2, ' s')],
+    ['Speed', none(m.speed) ? 'unavailable' : nn(m.speed, 2, ' m/s')],
+    ['Step length', none(m.stepLength) ? 'unavailable' : nn(m.stepLength, 2, ' m')],
+    ['Trunk lean', nn(m.trunk, 0, '°')],
+    [`Sides difference (${sideWord})`, none(m.asym) ? '—' : nn(m.asym * 100, 0, '%')],
+  ] : [
     ['الإيقاع', nn(m.cadence, 0, ' خطوة/د')],
     ['زمن الخطوة', nn(m.stepTime, 2, ' ث')],
-    ['السرعة', m.speed === null || m.speed === undefined ? 'غير متاحة' : nn(m.speed, 2, ' م/ث')],
-    ['طول الخطوة', m.stepLength === null || m.stepLength === undefined ? 'غير متاح' : nn(m.stepLength, 2, ' م')],
+    ['السرعة', none(m.speed) ? 'غير متاحة' : nn(m.speed, 2, ' م/ث')],
+    ['طول الخطوة', none(m.stepLength) ? 'غير متاح' : nn(m.stepLength, 2, ' م')],
     ['ميل الجذع', nn(m.trunk, 0, '°')],
-    ['الفرق بين الجانبين', m.asym === null || m.asym === undefined ? '—' : nn(m.asym * 100, 0, '%')],
+    [`الفرق بين الجانبين (${sideWord})`, none(m.asym) ? '—' : nn(m.asym * 100, 0, '%')],
   ];
   const y0 = boxY + boxH + 24;
   g.font = `600 30px ${FONT_STACK}`;
   rows.forEach((row, i) => {
     const y = y0 + 52 + i * 46;
-    g.textAlign = 'right'; g.fillStyle = '#cfcabc'; g.fillText(row[0], W - 34, y);
-    g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.fillText(row[1], 34, y);
+    g.textAlign = en ? 'left' : 'right'; g.fillStyle = '#cfcabc'; g.fillText(row[0], en ? 34 : W - 34, y);
+    g.textAlign = en ? 'right' : 'left'; g.fillStyle = '#ffffff'; g.fillText(row[1], en ? W - 34 : 34, y);
   });
-  g.textAlign = 'right'; g.fillStyle = '#7d786c'; g.font = `400 22px ${FONT_STACK}`;
-  g.fillText('الفيديو لم يترك الهاتف — mishi', W - 34, H - 34);
+  g.textAlign = en ? 'left' : 'right'; g.fillStyle = '#7d786c'; g.font = `400 22px ${FONT_STACK}`;
+  g.fillText(cx('الفيديو لم يترك الهاتف — mishi'), en ? 34 : W - 34, H - 34);
 }
 
 async function shareClip(r) {
@@ -5489,7 +5630,7 @@ if (params.get('demo') === '1') {
   document.documentElement.dataset.demo = '1';
 }
 applyLang(LANG);
-window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret, applyLang, computeMetrics, buildEvidence, t, ar2en: AR2EN, S, translateDom, get lang() { return LANG; } };
+window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret, applyLang, computeMetrics, buildEvidence, drawClipFrame, t, ar2en: AR2EN, S, translateDom, get lang() { return LANG; } };
 
 </script>
 </body>
