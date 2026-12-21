@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-JEqOPcVLUe5un2ZipgQRMfGfBhNQYeQwgOXGS4PR0Kw=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-GVsy3cEuxHEP3OclNS9aoBYq+47KUWhrHgMUlIXtRM0=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -213,6 +213,8 @@ input[type=range]{width:100%;accent-color:#2f6b52}
 .ganim-caption { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: #3a3a38; text-align: center; }
 .ga-across { animation: gaAcross 4.5s linear infinite; }
 .ga-toward { animation: gaToward 4.5s ease-in-out infinite; transform-origin: 120px 100px; }
+.ga-away { animation: gaAway 4.5s ease-in-out infinite; transform-origin: 120px 100px; }
+@keyframes gaAway { 0% { transform: translateY(16px) scale(1.06); } 100% { transform: translateY(-16px) scale(0.62); } }
 .ga-bend { animation: gaBend 5s ease-in-out infinite; transform-origin: 170px 104px; }
 .ga-foot { animation: gaFoot 3.6s ease-in-out infinite; }
 .ga-blink { animation: gaBlink 2.4s ease-in-out infinite; }
@@ -224,6 +226,23 @@ input[type=range]{width:100%;accent-color:#2f6b52}
 details.det { margin-top: 10px; }
 details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color: #2f6b52; }
 .animli { list-style: none; }
+
+/* what this session can be trusted for */
+.trust{display:flex;flex-direction:column;gap:8px}
+.trust-row{background:#fff;border-radius:10px;padding:8px 10px}
+.trust-top{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px}
+.trust-top b{font-weight:700}
+.trust-why{font-size:11.5px;color:var(--muted);margin:4px 0 0;line-height:1.5}
+.chip.mid{background:#f7efdd;color:#7a5a12}
+.chip.low{background:#f2e7e2;color:#8a3d12}
+.session-step{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;padding:6px 0;border-bottom:1px solid var(--line)}
+.session-step:last-child{border-bottom:0}
+.session-step .tick{flex:0 0 18px;color:var(--accent);font-weight:700}
+.session-step .todo{color:var(--muted)}
+.session-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+.session-table th,.session-table td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:center}
+.session-table th{color:var(--muted);font-weight:600;font-size:11px}
+.session-table td:first-child,.session-table th:first-child{text-align:right}
 @media (prefers-reduced-motion: reduce) { .ganim * { animation: none !important; } }
 
 </style>
@@ -253,6 +272,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
       <button class="btn ghost" id="aboutBtn">ما يقيسه التطبيق وما لا يقيسه</button>
       <button class="btn ghost" id="historyBtn">السجل على هذا الجهاز</button>
       <button class="btn ghost" id="postureBtn">فحص الوقوف والانحناء (اختياري)</button>
+      <button class="btn ghost" id="doctorBtn">متى تبدأ بالطبيب بدل التصوير</button>
     </div>
 
     <p class="fine">هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يقدّم تشخيصاً. الأرقام تقديرية وتعتمد على طريقة التصوير.</p>
@@ -269,6 +289,7 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
         <div class="segmented" id="viewChoice">
           <button class="seg active" data-view="side">جانبي</button>
           <button class="seg" data-view="front">أمامي</button>
+          <button class="seg" data-view="back">خلفي</button>
         </div>
         <p class="hint" id="viewHint">الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع.</p>
       </div>
@@ -310,7 +331,9 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
         <li>الجسم كامل داخل الإطار من الرأس إلى القدمين طوال المشي.</li>
         <li>في العرض الجانبي: اجعل الشخص يمشي موازياً للكاميرا ويمرّ أمامها.</li>
         <li>في العرض الأمامي: يمشي نحو الكاميرا أو بعيداً عنها.</li>
-        <li>إضاءة جيدة، وملابس تسمح برؤية القدمين، وخلفية غير مزدحمة.</li>
+        <li>إضاءة جيدة من أمامك لا من خلفك، وملابس قريبة من الجسم، وخلفية غير مزدحمة.</li>
+        <li>حذاء بلون مختلف عن الأرض، ويداك فارغتان، وأنت وحدك في الصورة.</li>
+        <li>أعلى دقة عندك: 4K/60 إن أمكن، وإلا 1080p/60 على الأقل — وأوقف HDR.</li>
         <li>إذا اخترت المعايرة بمسافة أرضية: اجعل العلامتين ظاهرتين في الإطار في لحظة واحدة على الأقل.</li>
         <li>سجّل 6–10 ثوانٍ من المشي المنتظم، بدون بداية أو نهاية أو التفاف.</li>
       </ul>
@@ -358,13 +381,14 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
     <div class="segmented" id="guideTabs">
       <button class="seg active" data-guide="side">جانبي</button>
       <button class="seg" data-guide="front">أمامي</button>
+      <button class="seg" data-guide="back">خلفي</button>
     </div>
     <div id="guideBody"></div>
     <div class="actions">
       <button class="btn primary" id="guideGoBtn">التصوير الآن</button>
-      <button class="btn ghost" id="guideBothBtn">الجلسة الكاملة: الجانبي ثم الأمامي</button>
+      <button class="btn ghost" id="guideBothBtn">الجلسة الكاملة: أربع جهات</button>
     </div>
-    <p class="fine">الترتيب المقترح: الجانبي أولاً لأنه يحمل الأزمنة والخطوة، ثم الأمامي الذي يكمل حكم التماثل. التطبيق لا يرفع شيئاً.</p>
+    <p class="fine">الترتيب المقترح: الجانبي أولاً لأنه يحمل الأزمنة والخطوة، ثم الأمامي ثم الخلفي لإكمال حكم التماثل وميل الكتفين والحوض. التطبيق لا يرفع شيئاً.</p>
   </section>
 
   <!-- 3. capture -->
@@ -510,6 +534,41 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
     <div id="histList"></div>
   </section>
 
+  <!-- 5e. when a professional matters more than another clip -->
+  <section class="screen" id="screen-doctor" hidden>
+    <h2>متى تبدأ بالطبيب بدل التصوير</h2>
+    <p class="lead">هذه ليست تشخيصاً، ولا تغني عن مختص. لكنها العلامات التي تجعل الطبيب أهم من أي فيديو، ومنها ما لا ينتظر.</p>
+
+    <div class="card" style="border-color:#e6c3a8;background:#fdf3ea">
+      <h3 style="color:#8a3d12">اطلب الإسعاف أو اذهب لأقرب طوارئ فوراً</h3>
+      <ul class="plain">
+        <li>ضعف أو خدر مفاجئ في جهة واحدة من الجسم.</li>
+        <li>صعوبة مفاجئة في المشي أو التوازن أو الكلام أو النظر.</li>
+        <li>ألم مفاجئ وشديد في الظهر أو الساق، مع ضعف أو فقدان التحكم في البول أو البراز.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>احجز موعداً قريباً</h3>
+      <ul class="plain">
+        <li>عرج مستمر أكثر من أسبوع.</li>
+        <li>ضعف أو خدر أو تنميل جديد في الساقين.</li>
+        <li>ألم يزيد مع المشي، أو مفصل متورم أو ساخن.</li>
+        <li>سقوط متكرر، أو تغيّر في مشيتك بلا سبب واضح.</li>
+      </ul>
+      <p class="hint">خذ الفيديو معك: رؤية مشيتك الطبيعية تساعد المختص أكثر من وصفها بالكلام.</p>
+    </div>
+
+    <div class="card soft">
+      <h3>قبل أن تصوّر</h3>
+      <p style="margin:0">لو كنت تفقد توازنك أو عندك ألم قوي وأنت تمشي، لا تصوّر وحدك. خلّي حد معاك، أو ابدأ بالطبيب.</p>
+    </div>
+
+    <div class="actions">
+      <button class="btn ghost" id="doctorBack">رجوع</button>
+    </div>
+  </section>
+
   <!-- 6. about -->
   <section class="screen" id="screen-about" hidden>
     <h2>ما يقيسه التطبيق وما لا يقيسه</h2>
@@ -539,6 +598,16 @@ details.det summary { cursor: pointer; font-weight: 600; font-size: 13px; color:
         <li>ارتفاع أصابع القدم عن الأرض — يحتاج دقة ملليمترية.</li>
         <li>عرض قاعدة المشي بالسنتيمتر، وتأرجح الذراعين.</li>
         <li>أي نسبة "تماثل" مئوية، أو درجة خطر سقوط، أو تشخيص.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>الخصوصية والموافقة</h3>
+      <ul class="plain">
+        <li>الفيديو يُحلَّل على الجهاز ولا يُرفع إلى أي خادم، ولا يُخزَّن بعد انتهاء الجلسة.</li>
+        <li>لو صوّرت شخصاً آخر، خُذ موافقته قبل التصوير وقبل إرسال الفيديو أو نشره.</li>
+        <li>قبل مشاركة أي صورة أو مقطع: تأكد أن لا أحد في الخلفية، ولا معلومات ظاهرة على الشاشات.</li>
+        <li>التقرير والمقطع اللذان تصدّرهما يذهبان للمكان الذي تبعتهما إليه بنفسك، وليس إلى التطبيق.</li>
       </ul>
     </div>
 
@@ -1047,6 +1116,36 @@ export function interpret(result, { age = null } = {}) {
       range: 'حتى 10 درجات', band: 'حد التطبيق', source: 'Chung 2010: الميل في المشي الطبيعي بضع درجات؛ لا يوجد حد فاصل منشور لهاتف',
     });
   }
+  /* shoulder and pelvis level, and the deepest knee bend: the two things the
+   * four-view protocol adds beyond what one side clip can say. */
+  if (m.shoulder !== null && m.shoulder !== undefined) {
+    add({
+      key: 'shoulder', label: 'ميل الكتفين', value: Math.round(m.shoulder), unit: 'درجة',
+      status: m.shoulder > 5 ? 'above' : 'in',
+      range: 'حتى 5 درجات', band: 'خطأ الكاميرا',
+      source: 'Yang & Park 2024: فرق زوايا المفاصل بين التتبع من فيديو والقياس المرجعي أقل من 5 درجات',
+    });
+  }
+  if (m.obliquity !== null && m.obliquity !== undefined) {
+    add({
+      key: 'pelvis', label: 'ميل الحوض', value: Math.round(m.obliquity), unit: 'درجة',
+      status: m.obliquity > 5 ? 'above' : 'in',
+      range: 'حتى 5 درجات', band: 'خطأ الكاميرا',
+      source: 'Yang & Park 2024: فرق زوايا المفاصل أقل من 5 درجات',
+    });
+  }
+  if (m.kneeFlex && m.kneeFlex.l !== null && m.kneeFlex.l !== undefined) {
+    add({
+      key: 'kneeL', label: 'أكبر ثني للركبة اليسرى', value: Math.round(m.kneeFlex.l), unit: 'درجة', status: 'unknown',
+      range: 'لا مدى مرجعي لفيديو هاتف', band: 'تقدير', source: 'زاوية ثنائية الأبعاد من عرض جانبي واحد؛ الهامش ±10 درجات',
+    });
+  }
+  if (m.kneeFlex && m.kneeFlex.r !== null && m.kneeFlex.r !== undefined) {
+    add({
+      key: 'kneeR', label: 'أكبر ثني للركبة اليمنى', value: Math.round(m.kneeFlex.r), unit: 'درجة', status: 'unknown',
+      range: 'لا مدى مرجعي لفيديو هاتف', band: 'تقدير', source: 'زاوية ثنائية الأبعاد من عرض جانبي واحد؛ الهامش ±10 درجات',
+    });
+  }
 
   /* ---- symmetry assessment (never a leg-length claim) ---- */
   const slL = m.stepLengthL, slR = m.stepLengthR;
@@ -1176,6 +1275,19 @@ export function interpret(result, { age = null } = {}) {
     prevention.push('مع النمط غير المتماثل: التزم بنفس الحذاء في كل قياس، وتجنّب المشي الطويل على أسطح مائلة.');
     medical.push('النمط غير المتماثل يستحق تقييماً عظمياً أو علاجاً طبيعياً لقياس طول الساق سريرياً قبل أي قرار عن حشوة أو كعب.');
   }
+  const shI = get('shoulder'), pvI = get('pelvis');
+  if (shI.status === 'above' || pvI.status === 'above') {
+    medical.push('ميل الكتفين أو الحوض أكبر من خطأ الكاميرا (5 درجات): قد يكون وضعاً في الوقوف أو فرقاً حقيقياً، ويستحق قياساً عند مختص، خصوصاً إن كان جديداً أو معه ألم.');
+    followup.push('ميل الكتفين أو الحوض يحتاج إعادة تصوير من نفس الجهة بنفس الإعداد؛ الاتجاه الذي يتكرر هو المهم، وليس الرقم وحده.');
+  }
+  const kf = m.kneeFlex;
+  if (kf && kf.diff !== null && kf.diff !== undefined) {
+    if (kf.diff > 10) {
+      medical.push(`فرق ثني الركبة بين الجانبين ${Math.round(kf.diff)} درجة، وهو أكبر من هامش هذا القياس (10 درجات): يستحق فحصاً عند مختص، لأن الركبة التي لا تنثني بالقدر الكافي تغيّر طريقة المشي.`);
+    } else {
+      followup.push(`فرق ثني الركبة بين الجانبين ${Math.round(kf.diff)} درجة، وهو داخل هامش الخطأ؛ لا يُبنى عليه شيء في هذه الجلسة.`);
+    }
+  }
   if (!medical.length) medical.push('لا شيء في هذه الجلسة يستدعي عرضاً طبياً عاجلاً، وهذا لا يعني استبعاد أي حالة.');
   medical.push('لا تنتظر إن ظهر أي من هذه: ' + redFlags.join(' '));
 
@@ -1189,7 +1301,58 @@ export function interpret(result, { age = null } = {}) {
 
   out.perspectives = { motor, prevention, medical, followup };
   out.redFlags = redFlags;
+  out.confidence = trustRows(result);
+  out.angleGaps = angleGaps(result);
   return out;
+}
+
+/* ---- what this session can and cannot be trusted for ----
+ * The four-view guide asks for exactly this: which numbers the analysis is
+ * sure about and which it is not. Levels come from the published error of each
+ * measure and from how this clip was captured, never from confidence in the app.
+ */
+export function trustRows(result) {
+  const m = result.metrics || {};
+  const meta = result.meta || {};
+  const cal = meta.calibration || {};
+  const rows = [];
+  const add = (label, value, level, why) => rows.push({ label, value, level, why });
+  const has = (v) => v !== null && v !== undefined && !Number.isNaN(v);
+  const fps = meta.fps || 0;
+
+  if (has(m.cadence)) add('الإيقاع', `${Math.round(m.cadence)} خطوة/د`, 'high', 'أدق مقياس من فيديو: الخطأ المنشور أقل من 1%. يعتمد على عدد الخطوات في المقطع، فكلما زادت كان أثبت.');
+  if (has(m.stepTime)) add('زمن الخطوة', `${fmt(m.stepTime, 2)} ث`, fps >= 30 ? 'high' : (fps >= 15 ? 'medium' : 'low'),
+    fps >= 30 ? 'خطأ منشور 0.01–0.02 ث عند 30 إطاراً/ث.' : `هذا المقطع حُلّل بمعدل ${fps} إطاراً/ث، وخطأ الزمن يكبر مع قلة الإطارات.`);
+  if (has(m.stanceTime)) add('زمن الارتكاز والتأرجح', `${fmt(m.stanceTime, 2)} ث`, 'medium', 'يحتاج ظهور القدمين بوضوح في كل الإطارات؛ الخطأ المنشور 0.02–0.03 ث.');
+  if (has(m.speed)) add('السرعة', `${fmt(m.speed, 2)} م/ث`, cal.confidence === 'high' ? 'medium' : 'low', 'خطأ منشور 7–10% مع معايرة جيدة، وأكبر مع معايرة ضعيفة.');
+  if (has(m.stepLength)) add('طول الخطوة', `${fmt(m.stepLength, 2)} م`, cal.confidence === 'high' ? 'medium' : 'low', 'نحو 10% خطأ، ويحتاج معايرة مقبولة ومشياً جانبياً أمام الكاميرا.');
+  if (has(m.trunk)) add('ميل الجذع', `${Math.round(m.trunk)}°`, 'medium', 'من العرض الجانبي فقط، بخطأ نحو درجتين.');
+  if (has(m.shoulder)) add('ميل الكتفين', `${Math.round(m.shoulder)}°`, 'medium', 'الكاميرا تخطئ نحو 5 درجات في الزوايا، فأي فرق أقل من ذلك لا يعني شيئاً وحده.');
+  if (has(m.obliquity)) add('ميل الحوض', `${Math.round(m.obliquity)}°`, 'medium', 'نفس قاعدة الخمس درجات: ما دونها داخل خطأ الكاميرا.');
+  if (m.kneeFlex && (has(m.kneeFlex.l) || has(m.kneeFlex.r))) {
+    add('أكبر ثني للركبة', `${m.kneeFlex.l !== null ? Math.round(m.kneeFlex.l) : '—'}° / ${m.kneeFlex.r !== null ? Math.round(m.kneeFlex.r) : '—'}°`, 'low',
+      'زاوية ثنائية الأبعاد من جهة واحدة، والرجل البعيدة عن الكاميرا أقل دقة؛ الهامش نحو ±10 درجات، والفرق بين الجانبين أهم من الرقم.');
+  }
+  if (m.knee || m.footRot) add('وضع الركبة واتجاه القدم', 'اتجاه لا زاوية', 'low', 'الفيديو يفرّق بين اتجاه داخل وخارج، ولا يعطي درجة؛ القياس السريري هو الذي يحددها.');
+  if (has(m.asym)) add('الفرق بين الجانبين', `${Math.round(m.asym * 100)}%`, 'medium', 'يُعرض كاتجاه لا كنسبة دقيقة؛ خطأ القياس يقارب حجم الفرق نفسه.');
+  return rows;
+}
+
+/* ---- the 5-degree rule, applied to this session ----
+ * Every angle in the app is a 2-D estimate, and the camera itself is worth
+ * about 5 degrees (Yang & Park 2024). So a difference smaller than that is not
+ * evidence of anything, and it is listed here rather than left for the reader
+ * to judge.
+ */
+export function angleGaps(result) {
+  const m = result.metrics || {};
+  const out = [];
+  const has = (v) => v !== null && v !== undefined && !Number.isNaN(v);
+  if (has(m.shoulderDiff)) out.push({ label: 'فرق ميل الكتفين', value: m.shoulderDiff, unit: '°' });
+  if (has(m.obliquityDiff)) out.push({ label: 'فرق ميل الحوض', value: m.obliquityDiff, unit: '°' });
+  if (has(m.leanDiff)) out.push({ label: 'فرق ميل الجذع', value: m.leanDiff, unit: '°' });
+  if (m.kneeFlex && has(m.kneeFlex.diff)) out.push({ label: 'فرق ثني الركبة', value: m.kneeFlex.diff, unit: '°', wide: 10 });
+  return out.map((x) => ({ ...x, noise: x.wide || 5, within: x.value <= (x.wide || 5) }));
 }
 
 
@@ -1367,6 +1530,9 @@ export function __computeMetricsForTest(frames, ctx) {
 
 function computeMetrics(frames, ctx) {
   const { W, H, view, heightCm, targetFps, perFrameMs, duration } = ctx;
+  /* 'back' is the same frontal geometry as 'front': pelvis and shoulder level,
+   * knee alignment and foot direction all read from behind just as well. */
+  const frontal = view === 'front' || view === 'back';
 
   const heightsPx = frames.map((f) => {
     const nose = f.p.nose;
@@ -1501,7 +1667,7 @@ function computeMetrics(frames, ctx) {
    * ratios to the person's own hip width, and are labelled as relative. */
   let stepWidth = null;
   let swayRatio = null;
-  if (view === 'front') {
+  if (frontal) {
     const hipWs = frames.map((f) => {
       const l = f.p.lHip, r = f.p.rHip;
       if (!l || !r || l.v < 0.35 || r.v < 0.35) return NaN;
@@ -1548,14 +1714,18 @@ function computeMetrics(frames, ctx) {
 
   /* front view: pelvic obliquity and lateral trunk lean, split by stance side */
   let obliquity = null, obliquityDiff = null, leanDiff = null;
-  if (view === 'front') {
+  let shoulder = null, shoulderDiff = null;
+  if (frontal) {
     const obl = { l: [], r: [] };
+    const sho = { l: [], r: [] };
     const lean = { l: [], r: [] };
     for (let i = 0; i < frames.length; i++) {
       const f = frames[i];
       const lh = f.p.lHip, rh = f.p.rHip, ls = f.p.lShoulder, rs = f.p.rShoulder;
       if (!lh || !rh || lh.v < 0.4 || rh.v < 0.4) continue;
       const o = Math.abs(Math.atan2(lh.y - rh.y, lh.x - rh.x) * 180 / Math.PI);
+      let sh = null;
+      if (ls && rs && ls.v > 0.4 && rs.v > 0.4) sh = Math.abs(Math.atan2(ls.y - rs.y, ls.x - rs.x) * 180 / Math.PI);
       let ln = null;
       if (ls && rs && ls.v > 0.4 && rs.v > 0.4) {
         const sx = (ls.x + rs.x) / 2, sy = (ls.y + rs.y) / 2;
@@ -1566,12 +1736,16 @@ function computeMetrics(frames, ctx) {
       const side = on.l[i] && !on.r[i] ? 'l' : (on.r[i] && !on.l[i] ? 'r' : null);
       if (!side) continue;
       obl[side].push(o);
+      if (sh !== null) sho[side].push(sh);
       if (ln !== null) lean[side].push(ln);
     }
     const allO = [...obl.l, ...obl.r];
     if (allO.length > 8) obliquity = mean(allO);
     if (obl.l.length > 3 && obl.r.length > 3) obliquityDiff = Math.abs(mean(obl.l) - mean(obl.r));
     if (lean.l.length > 3 && lean.r.length > 3) leanDiff = Math.abs(mean(lean.l) - mean(lean.r));
+    const allS = [...sho.l, ...sho.r];
+    if (allS.length > 8) shoulder = mean(allS);
+    if (sho.l.length > 3 && sho.r.length > 3) shoulderDiff = Math.abs(mean(sho.l) - mean(sho.r));
   }
 
   /* ---- foot progression angle (front view only) ----
@@ -1581,7 +1755,7 @@ function computeMetrics(frames, ctx) {
    * the foot and cannot recover the true rotation. */
   let footRot = null;
   let footRotReason = null;
-  if (view !== 'front') {
+  if (!frontal) {
     footRotReason = 'not-front';
   } else {
     const per = { l: [], r: [] };
@@ -1624,7 +1798,7 @@ function computeMetrics(frames, ctx) {
    * This is not an angle of deformity and is never reported in degrees. */
   let knee = null;
   let kneeReason = null;
-  if (view !== 'front') {
+  if (!frontal) {
     kneeReason = 'not-front';
   } else {
     const perSide = { l: [], r: [] };
@@ -1664,6 +1838,42 @@ function computeMetrics(frames, ctx) {
     const l = assess(perSide.l), r = assess(perSide.r);
     if (l || r) knee = { l, r, framesUsed: usable };
     else kneeReason = total < 20 ? 'short-clip' : 'knees-hidden';
+  }
+
+  /* ---- peak knee flexion (side view, 2-D sagittal plane) ----
+   * The angle at the knee between hip and ankle: 0 deg is a straight leg, so the
+   * peak over the clip is the deepest bend. Only the sagittal plane is visible
+   * from the side, the far leg is partly hidden, and one phone camera
+   * foreshortens the joint, so this is an estimate with a wide band, and the
+   * side-to-side difference is what matters, not the absolute number. */
+  let kneeFlex = null;
+  let kneeFlexReason = null;
+  if (view !== 'side') {
+    kneeFlexReason = 'not-side';
+  } else {
+    const per = { l: [], r: [] };
+    for (const f of frames) {
+      for (const side of ['l', 'r']) {
+        const hip = f.p[side === 'l' ? 'lHip' : 'rHip'];
+        const kne = f.p[side === 'l' ? 'lKnee' : 'rKnee'];
+        const ank = f.p[side === 'l' ? 'lAnkle' : 'rAnkle'];
+        if (!hip || !kne || !ank) continue;
+        if (hip.v < 0.5 || kne.v < 0.5 || ank.v < 0.45) continue;
+        const a1 = Math.atan2(hip.y - kne.y, hip.x - kne.x);
+        const a2 = Math.atan2(ank.y - kne.y, ank.x - kne.x);
+        let d = Math.abs(a1 - a2) * 180 / Math.PI;
+        if (d > 180) d = 360 - d;
+        const flex = 180 - d;
+        if (flex > -15 && flex < 150) per[side].push(flex);
+      }
+    }
+    const peak = (arr) => (arr.length >= 8 ? pct(arr, 0.95) : null);
+    const pl = peak(per.l), pr = peak(per.r);
+    if (pl !== null || pr !== null) {
+      kneeFlex = { l: pl, r: pr, diff: (pl !== null && pr !== null) ? Math.abs(pl - pr) : null, frames: per.l.length + per.r.length };
+    } else {
+      kneeFlexReason = 'legs-hidden';
+    }
   }
 
   const stepL = mean(stepTimes.filter((_, i) => seq[i + 1] && seq[i + 1].side === 'l'));
@@ -1739,6 +1949,10 @@ function computeMetrics(frames, ctx) {
       obliquity: ok ? obliquity : null,
       obliquityDiff: ok ? obliquityDiff : null,
       leanDiff: ok ? leanDiff : null,
+      shoulder: ok ? shoulder : null,
+      shoulderDiff: ok ? shoulderDiff : null,
+      kneeFlex: ok ? kneeFlex : null,
+      kneeFlexReason: ok ? kneeFlexReason : null,
     },
     replay: {
       W, H,
@@ -1757,6 +1971,9 @@ function computeMetrics(frames, ctx) {
       stepLength: stepLength ? stepLength * 0.10 : null,
       trunk: 2.0,
       asym: 0.05,
+      shoulder: 5.0,
+      obliquity: 5.0,
+      kneeFlex: 10.0,
     },
   };
 }
@@ -1770,7 +1987,7 @@ function computeMetrics(frames, ctx) {
  * started. The engine is already inline in this file; the import is gone. */
 
 const $ = (id) => document.getElementById(id);
-const screens = ['home', 'setup', 'guide', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'posture', 'about'];
+const screens = ['home', 'setup', 'guide', 'calibrate', 'capture', 'processing', 'results', 'replay', 'history', 'posture', 'doctor', 'about'];
 const stack = [];
 let current = 'home';
 
@@ -1806,17 +2023,27 @@ $('backBtn').addEventListener('click', () => {
 
 /* ---------------- home / setup ---------------- */
 $('startBtn').addEventListener('click', () => show('setup'));
+$('doctorBtn').addEventListener('click', () => show('doctor'));
+$('doctorBack').addEventListener('click', () => { const prev = stack.pop(); show(prev || 'home', false); });
 $('aboutBtn').addEventListener('click', () => show('about'));
 $('aboutBack').addEventListener('click', () => { stack.pop(); show(stack.pop() || 'home', false); });
 
+const VIEW_HINT = {
+  side: 'الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع وأكبر ثني للركبة.',
+  front: 'الأمامي: المشي نحو الكاميرا أو بعيداً عنها. يعطي الإيقاع وزمن الخطوة، ومؤشرين نسبيين لعرض قاعدة المشي والتأرجح الجانبي. لا يعطي سرعة ولا طول خطوة.',
+  back: 'الخلفي: الكاميرا خلف الشخص وهو يمشي بعيداً عنها. يعطي ميل الكتفين وميل الحوض واتجاه القدم لحظة رفعها، ويكمّل حكم التماثل.',
+};
+function syncViewUI() {
+  document.querySelectorAll('.seg[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
+  $('viewHint').textContent = VIEW_HINT[state.view] || VIEW_HINT.side;
+}
 document.querySelectorAll('.seg').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.seg').forEach((b) => b.classList.remove('active'));
+    if (!btn.dataset.view) return;
+    document.querySelectorAll('.seg[data-view]').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.view = btn.dataset.view;
-    $('viewHint').textContent = state.view === 'side'
-      ? 'الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع.'
-      : 'الأمامي: المشي نحو الكاميرا أو بعيداً عنها. يعطي الإيقاع وزمن الخطوة، ومؤشرين نسبيين لعرض قاعدة المشي والتأرجح الجانبي. لا يعطي سرعة ولا طول خطوة.';
+    $('viewHint').textContent = VIEW_HINT[state.view] || VIEW_HINT.side;
   });
 });
 
@@ -1913,6 +2140,34 @@ const GUIDE = {
     </svg>`,
     missing: 'بدون الأمامي يبقى ميل الحوض والتأرجح غير معروفين، وحكم التماثل ناقصاً.',
   },
+  back: {
+    title: 'التصوير من الخلف',
+    purpose: 'الخلفي يقول: هل الكتفان والحوض مستويان؟ وإلى أين تتجه كل قدم لحظة رفعها؟ وهو الفحص الثاني الذي يكشف تبديل اليمين بالشمال.',
+    lines: [
+      'ضع الهاتف على حامل في ارتفاع الوسط، خلف الشخص، وهو يمشي بعيداً عنه.',
+      'المسافة: 3–4 أمتار، والجسم كامل داخل الإطار من الرأس إلى القدمين.',
+      'امشِ بعيداً عن الكاميرا في خط مستقيم 6 خطوات واضحة على الأقل.',
+      'ارفع الشعر عن الرقبة، والبس ملابس قريبة من الجسم حتى يظهر خط الكتفين والحوض.',
+      'حذاء بلون مختلف عن الأرض، وأوقف HDR، وصوّر بأعلى دقة عندك.',
+      'إضاءة متساوية على الجانبين، والضوء من أمامك لا من خلفك.',
+      'لا تمشِ بالعرض أمام الكاميرا؛ الاتجاه المطلوب هو بعيداً عنها.',
+      'هذا المقطع لا يحتاج مسافة معروفة: ميل الكتفين والحوض يُقاس بالدرجات.',
+    ],
+    diagram: `<svg viewBox="0 0 320 150" class="diagram" role="img" aria-label="رسم: هاتف خلف الشخص وهو يمشي بعيداً عنه">
+      <line x1="16" y1="126" x2="304" y2="126" stroke="#cfcabc" stroke-width="2"/>
+      <rect x="150" y="96" width="16" height="26" rx="3" fill="#2f6b52"/>
+      <text x="158" y="142" text-anchor="middle" font-size="9" fill="#8a8577">الكاميرا خلفه</text>
+      <g stroke="#8a8577" stroke-width="2" fill="none">
+        <circle cx="158" cy="24" r="6"/><line x1="158" y1="30" x2="158" y2="52"/>
+        <line x1="158" y1="52" x2="148" y2="76"/><line x1="158" y1="52" x2="168" y2="76"/>
+        <line x1="158" y1="36" x2="142" y2="50"/><line x1="158" y1="36" x2="174" y2="50"/>
+      </g>
+      <line x1="158" y1="88" x2="158" y2="62" stroke="#2f6b52" stroke-width="2" marker-end="url(#b)"/>
+      <defs><marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2f6b52"/></marker></defs>
+      <text x="212" y="72" font-size="9" fill="#2f6b52">يمشي بعيداً عنها</text>
+    </svg>`,
+    missing: 'بدون الخلفي يبقى ميل الكتفين وميل الحوض غير معروفين، ولا يوجد فحص ثانٍ لتبديل اليمين بالشمال.',
+  },
 };
 
 let guideView = 'side';
@@ -1961,6 +2216,16 @@ function animSvg(kind) {
       <text x="188" y="132" text-anchor="middle" font-size="9" fill="#2f6b52">يمشي نحوها أو بعيداً عنها</text>
     </svg>`;
   }
+  if (kind === 'back') {
+    return `<svg viewBox="0 0 320 160" class="ganim" role="img" aria-label="هاتف خلف الشخص، والشخص يمشي بعيداً عن الكاميرا">
+      ${defs('gaMap')}${map('parallel')}
+      <line x1="10" y1="146" x2="238" y2="146" stroke="#cfcabc" stroke-width="2"/>
+      <g class="ga-blink">${phone(120, 106)}</g>
+      <text x="120" y="158" text-anchor="middle" font-size="9" fill="#8a8577">الكاميرا خلفه</text>
+      <g class="ga-away" ${A}>${fig(120, 34)}</g>
+      <text x="196" y="126" text-anchor="middle" font-size="9" fill="#2f6b52">يمشي بعيداً عنها</text>
+    </svg>`;
+  }
   if (kind === 'bend') {
     return `<svg viewBox="0 0 320 160" class="ganim" role="img" aria-label="شخص واقف وظهره للكاميرا ثم ينحني ببطء لقدام">
       <line x1="10" y1="146" x2="310" y2="146" stroke="#cfcabc" stroke-width="2"/>
@@ -1987,6 +2252,7 @@ function animSvg(kind) {
 const ANIM_CAPTION = {
   side: 'هاتف ثابت على الجانب في ارتفاع الوسط، والشخص يمرّ أمامه موازياً.',
   front: 'هاتف أمام المسار، والمشي نحوه أو بعيداً عنه — لا بالعرض.',
+  back: 'هاتف خلف المسار، والشخص يمشي بعيداً عنه — لا بالعرض.',
   bend: 'ظهرك للكاميرا، تقف ثانيتين، ثم تنحني ببطء لقدام.',
   foot: 'من ورا: قدمان على سطح مستوٍ، واقف ساكناً والوزن بالتساوي.',
 };
@@ -2011,7 +2277,7 @@ function renderGuide() {
       <h3>ما يتحقق منه التطبيق قبل التسجيل</h3>
       <p class="hint" style="margin:0">الجسم كامل في الإطار، والمسافة مناسبة، والإضاءة كافية، والكاميرا ثابتة — تظهر كلها كإشارات في شاشة التصوير. عدد الخطوات يُتحقق منه بعد التحليل.</p>
     </div>`;
-  $('guideGoBtn').textContent = guideView === 'side' ? 'التصوير الجانبي الآن' : 'التصوير الأمامي الآن';
+  $('guideGoBtn').textContent = ({ side: 'التصوير الجانبي الآن', front: 'التصوير الأمامي الآن', back: 'التصوير الخلفي الآن' })[guideView] || 'التصوير الآن';
 }
 
 document.querySelectorAll('#guideTabs .seg').forEach((b) => b.addEventListener('click', () => {
@@ -2029,17 +2295,98 @@ function openGuide(view) {
 $('guideBtn').addEventListener('click', () => openGuide(state.view));
 $('guideGoBtn').addEventListener('click', () => {
   state.view = guideView;
-  document.querySelectorAll('#seg-view .seg, .segmented .seg[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === guideView));
-  $('viewHint').textContent = guideView === 'side'
-    ? 'الجانبي: الكاميرا على الجانب، والمشي يمر أمامها. يعطي السرعة وطول الخطوة وميل الجذع.'
-    : 'الأمامي: المشي نحو الكاميرا أو بعيداً عنها. يعطي الإيقاع وزمن الخطوة، ومؤشرين نسبيين لعرض قاعدة المشي والتأرجح الجانبي. لا يعطي سرعة ولا طول خطوة.';
+  syncViewUI();
   show('capture');
   startCamera();
 });
-$('guideBothBtn').addEventListener('click', () => {
-  state.session = { plan: ['side', 'front'], done: [] };
+/* ---- the four-view session: front, back and both sides, one clip each ----
+ * The reference protocol films all four directions in one continuous take and
+ * has them read together. This app analyses one clip per view, so the session
+ * is four short clips with the same setup, and the summary puts them side by
+ * side and checks the two side clips against each other for a swapped left and
+ * right, which is the mistake that quietly inverts a whole reading.
+ */
+const SESSION_PLAN = [
+  { view: 'side', dir: 'r', label: 'جانبي — اليمين ناحية الكاميرا' },
+  { view: 'side', dir: 'l', label: 'جانبي — الشمال ناحية الكاميرا' },
+  { view: 'front', label: 'أمامي' },
+  { view: 'back', label: 'خلفي' },
+];
+
+function startSession() {
+  state.session = { plan: SESSION_PLAN.slice(), cur: 0, results: [] };
+  state.view = 'side';
+  syncViewUI();
   openGuide('side');
-});
+}
+
+function sessionRecord(r) {
+  const ss = state.session;
+  if (!ss) return;
+  const step = ss.plan[ss.cur] || { view: r.view };
+  ss.results[ss.cur] = {
+    view: r.view, dir: step.dir || null, label: step.label,
+    ok: !!r.ok, metrics: r.metrics, meta: r.meta, interp: r.__interp || null,
+  };
+}
+
+function sessionSummary() {
+  const ss = state.session;
+  const cell = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v)) ? '—' : v.toFixed(d);
+  const rows = ss.plan.map((p, i) => {
+    const x = ss.results[i];
+    if (!x || !x.ok) return `<tr><td>${p.label}</td><td colspan="7">${x ? 'الفيديو رُفض' : 'لم يُصوَّر'}</td></tr>`;
+    const m = x.metrics || {};
+    return `<tr><td>${p.label}</td><td>${cell(m.cadence)}</td><td>${cell(m.stepTimeL, 2)}</td><td>${cell(m.stepTimeR, 2)}</td>
+      <td>${cell(m.asym === null || m.asym === undefined ? null : m.asym * 100)}</td><td>${cell(m.trunk)}</td>
+      <td>${cell(m.shoulder)}</td><td>${cell(m.obliquity)}</td></tr>`;
+  }).join('');
+  const sideIdx = ss.plan.map((p, i) => (p.view === 'side' ? i : -1)).filter((i) => i >= 0);
+  const sides = sideIdx.map((i) => ss.results[i]).filter((x) => x && x.ok && x.metrics && x.metrics.stepTimeL !== null && x.metrics.stepTimeR !== null);
+  let mirror = '';
+  if (sides.length === 2) {
+    const d = sides.map((x) => x.metrics.stepTimeL - x.metrics.stepTimeR);
+    if (Math.sign(d[0]) !== Math.sign(d[1]) && Math.abs(d[0]) > 0.02 && Math.abs(d[1]) > 0.02) {
+      mirror = '<p class="hint" style="color:#8a3d12">اتجاه الفرق بين الجانبين اختلف بين اللقطتين الجانبيتين. غالباً ده انعكاس مرايا في الكاميرا أو اختلاف زاوية: راجع أن اليمين والشمال مش متبدلين، وأعد اللقطة لو مش متأكد.</p>';
+    } else {
+      mirror = '<p class="hint">اتجاه الفرق بين الجانبين متسق بين اللقطتين الجانبيتين، وده يشير إن اليمين والشمال مش متبدلين.</p>';
+    }
+  }
+  return `<div style="margin-top:12px">
+    <h3 style="margin-bottom:4px">ملخص الجهات الأربع</h3>
+    <table class="session-table">
+      <thead><tr><th>الجهة</th><th>الإيقاع</th><th>يسار ث</th><th>يمين ث</th><th>فرق %</th><th>جذع °</th><th>كتف °</th><th>حوض °</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    ${mirror}
+    <p class="hint">أعد نفس الجلسة بعد 4 أسابيع، في نفس المكان وبنفس الحذاء. المقارنة بين جلستين لك هي القيمة الحقيقية، وليس رقماً واحداً.</p>
+  </div>`;
+}
+
+function sessionCard() {
+  const ss = state.session;
+  if (!ss) return '';
+  const done = ss.results.filter(Boolean).length;
+  const complete = done >= ss.plan.length;
+  const list = ss.plan.map((p, i) => {
+    const x = ss.results[i];
+    const tail = x ? (x.ok ? '' : ' — الفيديو رُفض') : ' — لم يُصوَّر بعد';
+    return `<div class="session-step"><span class="tick">${x ? '✓' : '•'}</span><span class="${x ? '' : 'todo'}">${p.label}${tail}</span></div>`;
+  }).join('');
+  const nx = ss.plan[ss.cur + 1];
+  return `<div class="card">
+    <h3>جلسة الجهات الأربع</h3>
+    <p class="hint" style="margin:0 0 8px">${done} من ${ss.plan.length} — كل جهة مقطع قصير، بنفس الإعداد ونفس الحذاء.</p>
+    ${list}
+    ${complete ? sessionSummary() : ''}
+    <div class="actions" style="margin-top:12px">
+      ${nx ? `<button class="btn ghost" id="sessNext">التالي: ${nx.label}</button>` : ''}
+      <button class="btn ghost" id="sessEnd">إنهاء الجلسة</button>
+    </div>
+  </div>`;
+}
+
+$('guideBothBtn').addEventListener('click', () => startSession());
 
 /* ---------------- live readiness gate + auto capture ---------------- */
 const GATE_REASONS = {
@@ -3159,6 +3506,7 @@ function renderResults(r) {
   const m = r.metrics;
   const b = r.bands;
   const parts = [];
+  if (state.session) sessionRecord(r);
 
   if (!r.ok) {
     const reasons = {
@@ -3198,6 +3546,10 @@ function renderResults(r) {
       ${metricCard('سرعة المشي', m.speed, 'م/ث', b.speed, 2, 'غير متاح: يحتاج معايرة مقبولة ومشياً جانبياً أمام الكاميرا')}
       ${metricCard('طول الخطوة', m.stepLength, 'م', b.stepLength, 2, 'غير متاح: يحتاج معايرة مقبولة')}
       ${metricCard('ميل الجذع', m.trunk, '°', b.trunk, 0, 'من العرض الجانبي فقط')}
+      ${metricCard('ميل الكتفين', m.shoulder, '°', b.shoulder, 0, 'من العرض الأمامي أو الخلفي فقط')}
+      ${metricCard('ميل الحوض', m.obliquity, '°', b.obliquity, 0, 'من العرض الأمامي أو الخلفي فقط')}
+      ${metricCard('أكبر ثني للركبة اليسرى', m.kneeFlex ? m.kneeFlex.l : null, '°', b.kneeFlex, 0, 'من العرض الجانبي فقط')}
+      ${metricCard('أكبر ثني للركبة اليمنى', m.kneeFlex ? m.kneeFlex.r : null, '°', b.kneeFlex, 0, 'من العرض الجانبي فقط')}
     </div>`);
 
     if (r.view === 'front') {
@@ -3250,12 +3602,48 @@ function renderResults(r) {
       ${interp.asymmetry.ask ? `<p style="margin:8px 0 0"><b>${interp.asymmetry.ask}</b></p>` : ''}
     </div>`);
 
+    const gaps = interp.angleGaps || [];
+    if (gaps.length) {
+      parts.push(`<div class="card soft">
+        <h3>قاعدة الخمس درجات</h3>
+        <p style="margin:0 0 8px">كاميرا الهاتف تخطئ نحو 5 درجات في الزوايا حتى في تصوير جيد (Yang &amp; Park، Bioengineering 2024). أي فرق أصغر من ذلك لا يعني شيئاً وحده.</p>
+        <div class="interp">
+          ${gaps.map((x) => `<div class="interp-row">
+            <div class="k">${x.label}</div>
+            <div class="v">${x.value.toFixed(1)}${x.unit}</div>
+            <div class="r">حد الخطأ ${x.noise}${x.unit}</div>
+            <div class="s">${x.within ? '<span class="chip ok">داخل خطأ القياس</span>' : '<span class="chip warn">أكبر من الخطأ</span>'}</div>
+          </div>`).join('')}
+        </div>
+        <p class="hint" style="margin:8px 0 0">صدّق الاتجاه الذي يتكرر في أغلب الخطوات أكثر من الرقم، وأعد التصوير بعد 4 أسابيع في نفس المكان وبنفس الحذاء.</p>
+      </div>`);
+    }
+    const trust = interp.confidence || [];
+    if (trust.length) {
+      const lv = { high: ['عالية', 'ok'], medium: ['متوسطة', 'mid'], low: ['منخفضة', 'low'] };
+      parts.push(`<div class="card">
+        <h3>ما يمكن الوثوق به في هذه الجلسة</h3>
+        <div class="trust">
+          ${trust.map((t) => {
+            const pair = lv[t.level] || lv.low;
+            return `<div class="trust-row">
+              <div class="trust-top"><b>${t.label}</b><span>${t.value}</span><span class="chip ${pair[1]}">${pair[0]}</span></div>
+              <p class="trust-why">${t.why}</p>
+            </div>`;
+          }).join('')}
+        </div>
+        <p class="hint" style="margin:8px 0 0">الدرجة هنا من خطأ كل قياس المنشور ومن ظروف هذا المقطع، وليست ثقة في التطبيق.</p>
+      </div>`);
+    }
+
     const PERS = [['حركي / تأهيلي', interp.perspectives.motor], ['وقائي', interp.perspectives.prevention], ['طبي', interp.perspectives.medical], ['متابعة', interp.perspectives.followup]];
     parts.push(PERS.map(([title, list]) => `<div class="card soft"><h3>${title}</h3><ul class="plain">${list.map((x) => `<li>${x}</li>`).join('')}</ul></div>`).join(''));
     const missing = r.view === 'side' ? 'front' : 'side';
     const missingText = r.view === 'side'
-      ? 'هذا فيديو جانبي: ميل الحوض وعرض قاعدة المشي والتأرجح الجانبي غير متاحة، وحكم التماثل يبقى ناقصاً حتى تصوّر من الأمام.'
-      : 'هذا فيديو أمامي: زمن الارتكاز وطول الخطوة والسرعة غير متاحة، لأنها تحتاج عرضاً جانبياً.';
+      ? 'هذا فيديو جانبي: ميل الكتفين والحوض وعرض قاعدة المشي والتأرجح الجانبي غير متاحة، وحكم التماثل يبقى ناقصاً حتى تصوّر من الأمام أو من الخلف.'
+      : (r.view === 'back'
+        ? 'هذا فيديو من الخلف: زمن الارتكاز وطول الخطوة والسرعة وثني الركبة غير متاحة، لأنها تحتاج عرضاً جانبياً.'
+        : 'هذا فيديو أمامي: زمن الارتكاز وطول الخطوة والسرعة وثني الركبة غير متاحة، لأنها تحتاج عرضاً جانبي.');
     parts.push(`<div class="card soft">
       <h3>الاتجاه الآخر</h3>
       <p style="margin:0 0 8px">${missingText}</p>
@@ -3318,11 +3706,15 @@ function renderResults(r) {
     </p>
   </div>`);
 
+  if (state.session) parts.push(sessionCard());
+
   parts.push(`<div class="actions">
     ${r.ok && r.replay ? '<button class="btn primary" id="replayBtn">إعادة المشاهدة مع الهيكل والأرقام</button>' : ''}
     <button class="btn ${r.ok && r.replay ? 'ghost' : 'primary'}" id="againBtn">تحليل فيديو آخر</button>
     ${r.ok ? '<button class="btn ghost" id="reportBtn">إنشاء تقرير صورة (PNG)</button>' : ''}
+    ${r.ok && r.replay ? '<button class="btn ghost" id="clipBtn">إنشاء مقطع فيديو للتحليل</button>' : ''}
     <button class="btn ghost" id="copyBtn">نسخ ملخص الأرقام</button>
+    <button class="btn ghost" id="doctorFromResults">متى تبدأ بالطبيب بدل التصوير</button>
   </div>
   <p class="fine">هذا التطبيق أداة معلوماتية وليس جهازاً طبياً، ولا يغني عن تقييم مختص. لا شيء يُرفع تلقائياً، والفيديو نفسه لا يترك الجهاز أبداً. أي صورة تصدّرها أو تشاركها تروح للمكان اللي تبعتهوله بنفسك.</p>`);
 
@@ -3330,9 +3722,7 @@ function renderResults(r) {
   $('againBtn').addEventListener('click', () => { show('capture'); startCamera(); });
   const rb = $('replayBtn');
   if (rb) rb.addEventListener('click', () => openReplay(r));
-  if (state.session && r.ok) {
-    if (!state.session.done.includes(r.view)) state.session.done.push(r.view);
-  }
+  /* session bookkeeping happens at the top of this function */
   if (r.ok) {
     $('resultBody').insertAdjacentHTML('beforeend', evidenceCard(r));
     const evr = $('evRange');
@@ -3364,6 +3754,20 @@ function renderResults(r) {
   const gf = $('guideFromResults');
   if (gf) gf.addEventListener('click', () => openGuide(r.view));
   $('copyBtn').addEventListener('click', () => copySummary(r));
+  const sn = $('sessNext');
+  if (sn) sn.addEventListener('click', () => {
+    const ss = state.session;
+    ss.cur = Math.min(ss.plan.length - 1, ss.cur + 1);
+    state.view = ss.plan[ss.cur].view;
+    syncViewUI();
+    openGuide(ss.plan[ss.cur].view);
+  });
+  const se = $('sessEnd');
+  if (se) se.addEventListener('click', () => { state.session = null; renderResults(r); });
+  const cl = $('clipBtn');
+  if (cl) cl.addEventListener('click', () => shareClip(r));
+  const dc = $('doctorFromResults');
+  if (dc) dc.addEventListener('click', () => show('doctor'));
   const rep = $('reportBtn');
   if (rep) rep.addEventListener('click', () => shareReport(r));
 }
@@ -3390,6 +3794,10 @@ function reportRows(r) {
   push('ميل الجذع', fmtv(m.trunk, 0, 'درجة', b.trunk));
   push('زمن الخطوة اليسرى', fmtv(m.stepTimeL, 2, 'ث', null));
   push('زمن الخطوة اليمنى', fmtv(m.stepTimeR, 2, 'ث', null));
+  push('ميل الكتفين', fmtv(m.shoulder, 0, 'درجة', b.shoulder));
+  push('ميل الحوض', fmtv(m.obliquity, 0, 'درجة', b.obliquity));
+  if (m.kneeFlex && m.kneeFlex.l !== null && m.kneeFlex.l !== undefined) push('أكبر ثني للركبة اليسرى', fmtv(m.kneeFlex.l, 0, 'درجة', b.kneeFlex));
+  if (m.kneeFlex && m.kneeFlex.r !== null && m.kneeFlex.r !== undefined) push('أكبر ثني للركبة اليمنى', fmtv(m.kneeFlex.r, 0, 'درجة', b.kneeFlex));
   if (m.asym !== null && m.asym !== undefined) push('الفرق بين الجانبين', `${Math.round(m.asym * 100)}%`);
   if (m.stepWidth !== null && m.stepWidth !== undefined) push('عرض قاعدة المشي (نسبي)', `${m.stepWidth.toFixed(2)} × عرض الحوض`);
   if (m.sway !== null && m.sway !== undefined) push('التأرجح الجانبي (نسبي)', `${m.sway.toFixed(2)} × عرض الحوض`);
@@ -3405,7 +3813,7 @@ function makeReportCanvas(r) {
     : cal.mode === 'height' ? `طول الشخص ${cal.heightCm} سم` : 'بدون معايرة';
   const confLabel = { high: 'ثقة عالية', medium: 'ثقة متوسطة', low: 'ثقة منخفضة', none: 'لا توجد' }[cal.confidence] || 'لا توجد';
   const cond = [
-    `اتجاه التصوير: ${r.view === 'side' ? 'جانبي' : 'أمامي'}`,
+    `اتجاه التصوير: ${({ side: 'جانبي', front: 'أمامي', back: 'خلفي' })[r.view] || 'جانبي'}`,
     `مدة الفيديو: ${r.meta.duration} ث`,
     `خطوات مكتشفة: ${r.meta.steps}`,
     `معدل التحليل: ${r.meta.fps} إطار/ث`,
@@ -3597,6 +4005,122 @@ async function copySummary(r) {
 }
 
 
+
+/* ---- annotated clip: the analysis as a shareable video ----
+ * The reference guide's last step is a video that shows the walk and the
+ * reading together. That happens here on the device: the clip plays once at
+ * normal speed with the skeleton and the key numbers drawn over it, and the
+ * canvas is recorded with MediaRecorder. No server, no upload, no voice-over.
+ */
+function drawClipFrame(g, W, H, v, data, r) {
+  const m = r.metrics || {};
+  g.fillStyle = '#101010'; g.fillRect(0, 0, W, H);
+  const boxY = 92, boxH = Math.round(H * 0.60);
+  const vw = v.videoWidth || data.W, vh = v.videoHeight || data.H;
+  const sc = Math.min(W / vw, boxH / vh);
+  const dw = vw * sc, dh = vh * sc;
+  const dx = (W - dw) / 2, dy = boxY + (boxH - dh) / 2;
+  if (v.readyState >= 2) g.drawImage(v, dx, dy, dw, dh);
+  const f = data.frames && data.frames.length ? nearestFrame(data.frames, v.currentTime) : null;
+  if (f) {
+    g.save();
+    g.beginPath(); g.rect(dx, dy, dw, dh); g.clip();
+    g.translate(dx, dy);
+    drawPose(g, { width: dw, height: dh }, f.lm, data.W, data.H, { onLight: false });
+    g.restore();
+  }
+  g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'alphabetic';
+  g.fillStyle = '#fbfaf7'; g.font = `700 40px ${FONT_STACK}`;
+  g.fillText('مِشية — تحليل المشي', W - 28, 58);
+  g.fillStyle = '#9a958a'; g.font = `400 23px ${FONT_STACK}`;
+  g.fillText('أرقام تقديرية من فيديو هاتف، وليست تشخيصاً طبياً', W - 28, 88);
+  const nn = (x, d = 0, unit = '') => (x === null || x === undefined || Number.isNaN(x)) ? '—' : `${x.toFixed(d)}${unit}`;
+  const rows = [
+    ['الإيقاع', nn(m.cadence, 0, ' خطوة/د')],
+    ['زمن الخطوة', nn(m.stepTime, 2, ' ث')],
+    ['السرعة', m.speed === null || m.speed === undefined ? 'غير متاحة' : nn(m.speed, 2, ' م/ث')],
+    ['طول الخطوة', m.stepLength === null || m.stepLength === undefined ? 'غير متاح' : nn(m.stepLength, 2, ' م')],
+    ['ميل الجذع', nn(m.trunk, 0, '°')],
+    ['الفرق بين الجانبين', m.asym === null || m.asym === undefined ? '—' : nn(m.asym * 100, 0, '%')],
+  ];
+  const y0 = boxY + boxH + 24;
+  g.font = `600 30px ${FONT_STACK}`;
+  rows.forEach((row, i) => {
+    const y = y0 + 52 + i * 46;
+    g.textAlign = 'right'; g.fillStyle = '#cfcabc'; g.fillText(row[0], W - 34, y);
+    g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.fillText(row[1], 34, y);
+  });
+  g.textAlign = 'right'; g.fillStyle = '#7d786c'; g.font = `400 22px ${FONT_STACK}`;
+  g.fillText('الفيديو لم يترك الهاتف — mishi', W - 34, H - 34);
+}
+
+async function shareClip(r) {
+  const btn = $('clipBtn');
+  const say = (t) => { if (btn) btn.textContent = t; };
+  if (!r || !r.replay || !r.replay.frames || !state.lastVideoUrl) { say('لا يوجد فيديو لهذه الجلسة'); return; }
+  if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) {
+    say('هذا المتصفح لا يسمح بإنشاء مقطع — استخدم تقرير الصورة');
+    return;
+  }
+  const mime = pickMimeType();
+  if (!mime) { say('هذا المتصفح لا يدعم تسجيل الفيديو — استخدم تقرير الصورة'); return; }
+  say('جاري تجهيز المقطع…');
+  const v = document.createElement('video');
+  v.src = state.lastVideoUrl;
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  try {
+    await new Promise((res, rej) => { v.onloadedmetadata = () => res(); v.onerror = () => rej(new Error('video')); });
+  } catch (e) { say('تعذّر تجهيز الفيديو'); return; }
+
+  const W = 720, H = 1280;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  let stream;
+  try { stream = c.captureStream(30); } catch (e) { say('هذا المتصفح لا يسمح بإنشاء مقطع'); return; }
+  let rec;
+  try { rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 }); }
+  catch (e) { say('تعذّر بدء التسجيل على هذا الجهاز'); return; }
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise((res) => { rec.onstop = res; });
+
+  drawClipFrame(g, W, H, v, r.replay, r);
+  rec.start(250);
+  v.currentTime = 0;
+  try { await v.play(); } catch (e) { /* autoplay refusal: the draw loop still runs */ }
+  say('جاري التسجيل…');
+  await new Promise((resolve) => {
+    const t0 = performance.now();
+    const step = () => {
+      if (v.ended || performance.now() - t0 > 45000) { resolve(); return; }
+      drawClipFrame(g, W, H, v, r.replay, r);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+  rec.stop();
+  await stopped;
+  try { v.pause(); } catch (e) {}
+  const blob = new Blob(chunks, { type: mime.split(';')[0] });
+  if (!blob.size) { say('لم يُسجَّل شيء — استخدم تقرير الصورة'); return; }
+  const ext = mime.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
+  const name = exportName('clip', ext);
+  const file = new File([blob], name, { type: blob.type });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'مقطع تحليل المشي' });
+      say('تم إنشاء المقطع');
+      return;
+    }
+  } catch (e) { /* cancelled: fall through to a download */ }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  say('تم تنزيل المقطع');
+}
 
 /* ---------------- optional posture check (separate from walking) ---------------- */
 const POSTURE_TEXT = {
