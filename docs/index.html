@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-wrpHcpm8boW6Akvzj1y8PkqclFIe47YfKPNulelYK1Y=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-dODt/FB75GxILRY8fSimt4ZqUC0cD9bcCyk7O9M05hI=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -1394,10 +1394,13 @@ export function interpret(result, { age = null } = {}) {
   medical.push('لا تنتظر إن ظهر أي من هذه: ' + redFlags.join(' '));
 
   const errNote = [];
-  if (bands.cadence) errNote.push(`الإيقاع ± ${Math.round(bands.cadence)}`);
-  if (bands.speed) errNote.push(`السرعة ± ${bands.speed.toFixed(2)} م/ث`);
-  if (bands.stepLength) errNote.push(`طول الخطوة ± ${bands.stepLength.toFixed(2)} م`);
-  followup.push(`أعد نفس القياس بنفس الإعداد بعد أسبوعين إلى أربعة: ${errNote.join('، ')} هو هامش الخطأ، فأي تغيير أصغر منه لا يُعتد به.`);
+  const en = LANG === 'en';
+  if (bands.cadence) errNote.push(en ? `cadence ± ${Math.round(bands.cadence)}` : `الإيقاع ± ${Math.round(bands.cadence)}`);
+  if (bands.speed) errNote.push(en ? `speed ± ${bands.speed.toFixed(2)} m/s` : `السرعة ± ${bands.speed.toFixed(2)} م/ث`);
+  if (bands.stepLength) errNote.push(en ? `step length ± ${bands.stepLength.toFixed(2)} m` : `طول الخطوة ± ${bands.stepLength.toFixed(2)} م`);
+  followup.push(en
+    ? `Repeat the same measurement with the same setup in two to four weeks: ${errNote.join(', ')} is the error band, so any smaller change does not count.`
+    : `أعد نفس القياس بنفس الإعداد بعد أسبوعين إلى أربعة: ${errNote.join('، ')} هو هامش الخطأ، فأي تغيير أصغر منه لا يُعتد به.`);
   followup.push('التغيير الذي يستحق الانتباه: تعديل الإيقاع بأكثر من 5 خطوات/دقيقة، أو طول الخطوة بأكثر من 0.10 م، أو السرعة بأكثر من 0.15 م/ث، أو الفرق بين الجانبين بأكثر من 8 نقاط مئوية.');
   followup.push('سجّل الجلسات في السجل على هذا الجهاز إن أردت مقارنة مباشرة؛ المقارنة الأفضل هي مع نفسك بنفس الحذاء ونفس المكان.');
 
@@ -2558,6 +2561,46 @@ const I18N_B = {
   b99: ["لا توجد", "None"],
   b191: ["لا توجد.", "None."],
   b194: ["— لا توجد.", "— none."],
+  b195: ["من فوق", "From above"],
+  b196: ["اتجاه المشي", "Walking direction"],
+  b197: ["الكاميرا", "Camera"],
+  b198: ["الكاميرا أمام المسار", "Camera ahead of the path"],
+  b199: ["الكاميرا ثابتة", "Camera still"],
+  b200: ["الكاميرا خلفه", "Camera behind"],
+  b201: ["الكاميرا من ورا", "Camera from behind"],
+  b202: ["بالعرض = مرفوض", "Sideways = refused"],
+  b203: ["تقف ثانيتين", "Stand for two seconds"],
+  b204: ["ثم تنحني ببطء", "Then bend slowly"],
+  b205: ["قف ساكناً ٥ ثوانٍ، الوزن بالتساوي", "Stand still for 5 seconds, weight even"],
+  b206: ["يمشي بعيداً عنها", "Walking away from it"],
+  b207: ["يمشي موازياً للكاميرا", "Walking parallel to the camera"],
+  b208: ["يمشي نحوها أو بعيداً عنها", "Walking toward it or away from it"],
+  b209: ["6–8 متر", "6–8 metres"],
+  b210: ["التفاصيل", "Details"],
+  b211: ["ما يتحقق منه التطبيق قبل التسجيل", "What the app checks before recording"],
+  b212: ["الجسم كامل في الإطار، والمسافة مناسبة، والإضاءة كافية، والكاميرا ثابتة — تظهر كلها كإشارات في شاشة التصوير. عدد الخطوات يُتحقق منه بعد التحليل.", "Whole body in frame, right distance, enough light and a still camera all appear as indicators on the filming screen. The step count is checked after the analysis."],
+  b213: ["كاميرا واحدة", "One camera"],
+  b214: ["هذا الجهاز بيعرض كاميرا واحدة للتطبيق.", "This device exposes one camera to the app."],
+  b215: ["جاري تشغيل الكاميرا…", "Starting the camera…"],
+  b216: ["لا نرى شخصاً في الإطار — تأكد أن أحداً يمشي أمام الكاميرا", "No one in the frame — make sure someone is walking in front of the camera"],
+  b217: ["ابدأ التسجيل", "Start recording"],
+  b218: ["ابدأ التسجيل (8 ثوانٍ)", "Start recording (8 seconds)"],
+  b219: ["تشغيل الكاميرا", "Start the camera"],
+  b220: ["قبل أول خطوة", "Before the first step"],
+  b221: ["لم تبدأ الخطوات بعد", "The steps have not started yet"],
+  b222: ["قف حافياً أو بجورب رقيق، والقدمان معاً على سطح مستوٍ، والوزن موزّع بالتساوي.", "Stand barefoot or in thin socks, feet together on a level surface, weight spread evenly."],
+  b223: ["صوّر من الخلف: الهاتف على حامل في ارتفاع الكاحل، على بعد متر إلى مترين، والكعبان والكاحلان داخل الإطار.", "Film from behind: phone on a stand at ankle height, one to two metres away, both heels and ankles inside the frame."],
+  b224: ["ثم صوّر من الجانب إن أردت رؤية القوس — التطبيق لا يقيس القوس، والصورة تفيد المختص.", "Then film from the side if you want to see the arch — the app does not measure the arch, and the picture helps a professional."],
+  b225: ["قف ساكناً 5 ثوانٍ بلا تحريك الوزن؛ الحركة تُفسد قراءة ميل الكعب.", "Stand still for 5 seconds without shifting weight; movement spoils the heel-angle reading."],
+  b226: ["إضاءة كافية على الأرض، وتجنّب الظل الذي يغطي الكعبين.", "Enough light on the floor, and avoid shadow covering the heels."],
+  b227: ["الفيديو يبقى على هذا الجهاز ولا يُحفظ.", "The video stays on this device and is not saved."],
+  b228: ["ارفع الشعر عن الظهر، وأزل أي شيء فضفاض فوق العمود الفقري.", "Lift hair off the back and remove anything loose over the spine."],
+  b229: ["ضع الهاتف على حامل في ارتفاع الوسط على بعد 2–3 أمتار، بحيث يدخل الظهر كامل من الكتفين إلى الحوض.", "Put the phone on a stand at waist height, 2–3 metres away, so the whole back from shoulders to pelvis is in frame."],
+  b230: ["انحنِ ببطء إلى الأمام حتى يقترب ظهرك من الأفقي، وابقَ ساكناً ثانيتين.", "Bend slowly forward until your back is close to horizontal, and hold still for two seconds."],
+  b231: ["إضاءة من الجانب تجعل حدود الظهر أوضح؛ تجنّب الشمس المباشرة.", "Light from the side makes the back's outline clearer; avoid direct sun."],
+  b238: ["قف وظهرك إلى الكاميرا، والقدمان معاً، والذراعان مرتاحتان على الجانبين.", "Stand with your back to the camera, feet together, arms resting at your sides."],
+  b236: ["يسار", "left"],
+  b237: ["يمين", "right"],
   b192: ["لا توجد جلسات محفوظة. عند تشغيل الحفظ تظهر هنا جلسة لكل تحليل ناجح.", "No saved sessions. With saving on, one session appears here for each successful analysis."],
   b193: ["متوقف (الافتراضي)", "Off (default)"],
   b100: ["المعايرة المستخدمة", "Calibration used"],
@@ -2708,6 +2751,10 @@ const I18N_PAT = [
   ["{} ± {} م", "{} ± {} m"],
   ["{} ± {} درجة", "{} ± {}°"],
   ["{} ± {}", "{} ± {}"],
+  ["الخطوة {} من {}", "Step {} of {}"],
+  ["الخطوة {} من {} — يسار", "Step {} of {} — left"],
+  ["الخطوة {} من {} — يمين", "Step {} of {} — right"],
+  ["اختر إطاراً آخر إذا أردت ({} من {})", "Choose another frame if you want ({} of {})"],
   ["هذا المقطع حُلّل بمعدل {} إطاراً/ث، وخطأ الزمن يكبر مع قلة الإطارات.", "This clip was analysed at {} frames/s, and the timing error grows as the frame rate falls."],
   ["المعايرة: مسافة أرضية {} م", "Calibration: ground distance {} m"],
   ["المعايرة: طول الشخص {} سم", "Calibration: body height {} cm"],
