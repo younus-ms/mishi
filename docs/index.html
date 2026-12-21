@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-QpgUFwwsghB9nWe8Sv4j7Oad8CbFAyRoh0be4L6uaM0=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-wrpHcpm8boW6Akvzj1y8PkqclFIe47YfKPNulelYK1Y=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -2556,6 +2556,10 @@ const I18N_B = {
   b97: ["ثقة متوسطة", "Medium confidence"],
   b98: ["ثقة منخفضة", "Low confidence"],
   b99: ["لا توجد", "None"],
+  b191: ["لا توجد.", "None."],
+  b194: ["— لا توجد.", "— none."],
+  b192: ["لا توجد جلسات محفوظة. عند تشغيل الحفظ تظهر هنا جلسة لكل تحليل ناجح.", "No saved sessions. With saving on, one session appears here for each successful analysis."],
+  b193: ["متوقف (الافتراضي)", "Off (default)"],
   b100: ["المعايرة المستخدمة", "Calibration used"],
   b101: ["لم تُدخَل معايرة، لذلك تظهر المقاييس الزمنية فقط.", "No calibration was entered, so only the timing measures are shown."],
   b102: ["السرعة وطول الخطوة محسوبان من هذه المعايرة، وهامش الخطأ مذكور مع كل رقم. أي تغيير في إعداد التصوير يجعل المقارنة مع جلسة سابقة غير صحيحة.", "Speed and step length come from this calibration, with the error band shown beside each number. Any change in the filming setup makes a comparison with an earlier session invalid."],
@@ -2624,6 +2628,24 @@ const I18N_B = {
   b167: ["وضع الركبة (من الأمام)", "Knee alignment (from the front)"],
   b168: ["اتجاه القدم (من الأمام)", "Foot direction (from the front)"],
   b169: ["التماثل بين الجانبين", "Symmetry between sides"],
+  b173: ["غير متاح: معدل الإطارات أقل من 25", "Unavailable: frame rate below 25"],
+  b174: ["معدل الإطارات منخفض", "Low frame rate"],
+  b175: ["حُلّل هذا المقطع بأقل من 25 إطاراً في الثانية، فزمن الارتكاز والتأرجح لا يُعرضان: خطؤهما عند هذا المعدل أكبر من الفرق الذي يقيسانه.", "This clip was analysed at under 25 frames per second, so stance and swing times are not shown: at that rate their error is larger than the difference they measure."],
+  b176: ["لا توجد.", "None."],
+  b177: ["بدون معايرة", "no calibration"],
+  b178: ["المعايرة: بدون معايرة", "Calibration: none"],
+  b179: ["تم تنزيل التقرير", "Report downloaded"],
+  b180: ["تم تنزيل المقطع", "Clip downloaded"],
+  b181: ["الفيديو لا يحتوي إطارات كافية لاختيار صورة إثبات.", "The video does not contain enough frames to choose an evidence still."],
+  b182: ["لم نجد إطاراً فيه الجسم كامل والنقاط واضحة بدرجة كافية، فلم نحفظ صورة إثبات. صورة مهزوزة ليست دليلاً.", "No frame had the whole body and clear enough landmarks, so no evidence still was saved. A blurred picture is not evidence."],
+  b183: ["الخطوط البرتقالية هي ما بُنيت عليه الأرقام: خط الورك–الكاحل لمحاذاة الركبة، نقطتا الكاحل لعرض قاعدة المشي، خطا الكتف والحوض للتماثل، ومحور القدم من الكعب إلى الأصابع لاتجاه القدم.", "The orange lines are what the numbers were built on: the hip-ankle line for knee alignment, the two ankle points for step width, the shoulder and pelvis lines for symmetry, and the heel-to-toe axis for foot direction."],
+  b184: ["اختر إطاراً آخر إذا أردت", "Choose another frame if you want"],
+  b185: ["تمويه الوش فقط في اللوحتين. الاختيار ده بيمشي على الصور اللي بتنزّلها وعلى التقرير كمان.", "Blur the face in both pictures only. This choice applies to the images you download and to the report as well."],
+  b186: ["تنزيل الصورتين", "Download both images"],
+  b187: ["الملف جاهز ترفعه في أي مكان تحتفظ بملفاتك فيه. الاسم هو وقت الجلسة.", "The file is ready to upload wherever you keep your files. The name is the session time."],
+  b188: ["تنزيل التقرير", "Download the report"],
+  b189: ["تنزيل المقطع", "Download the clip"],
+  b190: ["صورة الإثبات", "Evidence still"],
   b170: ["مِشية — تحليل المشي", "Mishi — gait analysis"],
   b171: ["أرقام تقديرية من فيديو هاتف، وليست تشخيصاً طبياً", "Estimates from a phone video, not a medical diagnosis"],
   b172: ["الفيديو لم يترك الهاتف — mishi", "The video never left the phone — mishi"],
@@ -2686,6 +2708,9 @@ const I18N_PAT = [
   ["{} ± {} م", "{} ± {} m"],
   ["{} ± {} درجة", "{} ± {}°"],
   ["{} ± {}", "{} ± {}"],
+  ["هذا المقطع حُلّل بمعدل {} إطاراً/ث، وخطأ الزمن يكبر مع قلة الإطارات.", "This clip was analysed at {} frames/s, and the timing error grows as the frame rate falls."],
+  ["المعايرة: مسافة أرضية {} م", "Calibration: ground distance {} m"],
+  ["المعايرة: طول الشخص {} سم", "Calibration: body height {} cm"],
   ["± {} خطوة/دقيقة", "± {} steps/min"],
   ["± {} ث", "± {} s"],
   ["± {} م/ث", "± {} m/s"],
@@ -2750,8 +2775,9 @@ function trText(node) {
     const lead = raw.match(/^\s*/)[0];
     const trail = raw.match(/\s*$/)[0];
     const hit = AR2EN[key] || trShape(key);
-    node.nodeValue = hit ? lead + hit + trail : raw;
-  } else {
+    const next = hit ? lead + hit + trail : raw;
+    if (node.nodeValue !== next) node.nodeValue = next;
+  } else if (node.nodeValue !== raw) {
     node.nodeValue = raw;
   }
 }
@@ -2825,6 +2851,28 @@ function show(name, push = true) {
 }
 
 $('langBtn').addEventListener('click', () => { applyLang(LANG === 'ar' ? 'en' : 'ar'); translateDom(document.body); });
+
+/* Screens render their own text after they are shown, and buttons relabel
+ * themselves after an export. While English is on, every node that appears or
+ * changes is translated once, so nothing the code writes can stay Arabic. */
+let TRANSLATING = false;
+function watchText() {
+  if (typeof MutationObserver !== 'function') return;
+  const obs = new MutationObserver((muts) => {
+    if (LANG !== 'en' || TRANSLATING) return;
+    TRANSLATING = true;
+    try {
+      for (const m of muts) {
+        if (m.type === 'characterData') { trText(m.target); continue; }
+        for (const n of m.addedNodes) {
+          if (n.nodeType === 3) trText(n);
+          else if (n.nodeType === 1) translateDom(n);
+        }
+      }
+    } finally { TRANSLATING = false; }
+  });
+  obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+}
 
 $('backBtn').addEventListener('click', () => {
   const prev = stack.pop();
@@ -5630,6 +5678,7 @@ if (params.get('demo') === '1') {
   document.documentElement.dataset.demo = '1';
 }
 applyLang(LANG);
+watchText();
 window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret, applyLang, computeMetrics, buildEvidence, drawClipFrame, t, ar2en: AR2EN, S, translateDom, get lang() { return LANG; } };
 
 </script>
