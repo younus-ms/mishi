@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-clNvy4AwcNiohWVNdBbR5ncd3iplscOVXnXhKsI6W7k=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-gTxwS+wNN68cZsdVx0flv+z2o1rC3DPKw4RePj4JUys=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -2554,7 +2554,7 @@ const LANG_UI = false;   // flip to true only when every string is translated
 const LANG_KEY = 'mishi.lang';
 const S = Object.assign({}, I18N_A, I18N_B, I18N_C, I18N_D, I18N_E);
 let LANG = 'ar';
-try { const saved = localStorage.getItem(LANG_KEY); if (saved === 'ar' || saved === 'en') LANG = saved; } catch (e) {}
+if (LANG_UI) { try { const saved = localStorage.getItem(LANG_KEY); if (saved === 'ar' || saved === 'en') LANG = saved; } catch (e) {} }
 const AR2EN = {};
 for (const k in S) if (S[k][0] && S[k][1]) AR2EN[S[k][0]] = S[k][1];
 
