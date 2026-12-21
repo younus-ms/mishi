@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-dODt/FB75GxILRY8fSimt4ZqUC0cD9bcCyk7O9M05hI=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-6+IDGsNaO2ZxC/mMselBGpx8O+RficZ4NAWKg2HwWZo=' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>مِشية — تحليل المشي من فيديو</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -2598,6 +2598,61 @@ const I18N_B = {
   b229: ["ضع الهاتف على حامل في ارتفاع الوسط على بعد 2–3 أمتار، بحيث يدخل الظهر كامل من الكتفين إلى الحوض.", "Put the phone on a stand at waist height, 2–3 metres away, so the whole back from shoulders to pelvis is in frame."],
   b230: ["انحنِ ببطء إلى الأمام حتى يقترب ظهرك من الأفقي، وابقَ ساكناً ثانيتين.", "Bend slowly forward until your back is close to horizontal, and hold still for two seconds."],
   b231: ["إضاءة من الجانب تجعل حدود الظهر أوضح؛ تجنّب الشمس المباشرة.", "Light from the side makes the back's outline clearer; avoid direct sun."],
+  b290: ["رسم توضيحي: هاتف على حامل على الجانب ومسار مشي مستقيم", "Diagram: a phone on a stand to the side, with a straight walking path"],
+  b291: ["رسم: هاتف خلف الشخص وهو يمشي بعيداً عنه", "Diagram: a phone behind the person walking away"],
+  b292: ["هاتف خلف الشخص، والشخص يمشي بعيداً عن الكاميرا", "Phone behind the person, who walks away from the camera"],
+  b293: ["رسم توضيحي: هاتف أمام المسار، والشخص يمشي نحوه أو بعيداً عنه", "Diagram: a phone ahead of the path, with the person walking toward or away from it"],
+  b239: ["تحميل نموذج تحليل الحركة…", "Loading the movement model…"],
+  b240: ["تحليل الإطارات وتحديد خطوات القدم…", "Analysing frames and finding footfalls…"],
+  b241: ["حساب المقاييس…", "Computing the measures…"],
+  b242: ["الجهاز أبطأ من أن يحلّل بالمعالج الرسومي، فنعيد التحليل على المعالج العادي. سيأخذ وقتاً أطول قليلاً.", "This device is too slow to analyse with the graphics processor, so it is being re-run on the regular processor. It will take a little longer."],
+  b243: ["اختيار صورة الإثبات…", "Choosing the evidence frame…"],
+  b244: ["تعذّر تحليل هذا الفيديو.", "This video could not be analysed."],
+  b245: ["جرّب فيديو أقصر، أو تأكد أن الشخص كامل داخل الإطار وأن الإضاءة كافية.", "Try a shorter video, or make sure the whole person is in frame and there is enough light."],
+  b246: ["لم نُصدر أرقاماً لهذا الفيديو", "No numbers were produced for this video"],
+  b247: ["لم نرَ خطوات كافية (أقل من 6 خطوات واضحة).", "Not enough clear steps were seen (fewer than 6)."],
+  b248: ["الشخص صغير جداً في الإطار؛ اقترب بالكاميرا أو صوّر من مسافة أقرب.", "The person is too small in the frame; move the camera closer or film from nearer."],
+  b249: ["القدمان غير ظاهرتين في معظم الإطارات.", "The feet are not visible in most frames."],
+  b250: ["تحليل الإطارات كان أبطأ من اللازم على هذا الجهاز، والدقة ستكون منخفضة.", "Frame analysis was too slow on this device, and accuracy will be low."],
+  b251: ["الفيديو قصير جداً (أقل من 3 ثوانٍ).", "The video is too short (under 3 seconds)."],
+  b252: ["الإضاءة ضعيفة: الصورة معتمة أكثر من اللازم. صوّر في مكان أفتح.", "The light is poor: the picture is too dark. Film somewhere brighter."],
+  b253: ["الفيديو محروق بالإضاءة الزائدة (شمس مباشرة أو انعكاس قوي). صوّر في ضوء متوازن.", "The video is blown out (direct sun or a strong reflection). Film in balanced light."],
+  b254: ["الصورة غير واضحة: اهتزاز أو ضباب حركة. ثبّت الهاتف وأعد التصوير.", "The picture is not sharp: shake or motion blur. Steady the phone and film again."],
+  b255: ["الكاميرا لم تكن ثابتة أثناء التصوير. ضع الهاتف على حامل أو شيء ثابت، ولا تحمله بيدك.", "The camera was not still during filming. Put the phone on a stand or something fixed, and do not hold it in your hand."],
+  b256: ["أجزاء من الجسم خرجت من الإطار (الرأس أو القدمان). أبعد الهاتف حتى يظهر الجسم كامل طوال المشي.", "Parts of the body left the frame (head or feet). Move the phone back so the whole body stays in frame through the walk."],
+  b257: ["الشخص قريب جداً من الكاميرا وأطرافه تخرج من الإطار. أبعد الهاتف.", "The person is too close to the camera and their limbs leave the frame. Move the phone back."],
+  b258: ["الرأس لم يظهر في معظم الإطارات، فلا يمكن تقدير طول الشخص ولا نسبة حجمه. أبعد الهاتف أو ارفعه حتى يدخل الرأس.", "The head was not visible in most frames, so the person's height and size ratio cannot be estimated. Move the phone back or raise it until the head is in frame."],
+  b259: ["أكثر من شخص في الإطار. صوّر شخصاً واحداً فقط، كما يشترط الدليل: أي شخص آخر يغيّر الهيكل الذي نتبعه.", "More than one person in the frame. Film one person only, as the guide requires: anyone else changes the skeleton being tracked."],
+  b260: ["هذا الفيديو مصوَّر من الجانب، وليس بالاتجاه الذي اخترته. اختر «جانبي» أو أعد التصوير من الاتجاه الصحيح.", "This video is filmed from the side, not the direction you chose. Choose \"side\" or film again from the right direction."],
+  b261: ["هذا الفيديو مصوَّر من الأمام، وليس بالاتجاه الذي اخترته. اختر «أمامي» أو أعد التصوير.", "This video is filmed from the front, not the direction you chose. Choose \"front\" or film again."],
+  b262: ["هذا الفيديو مصوَّر من الخلف، وليس بالاتجاه الذي اخترته. اختر «خلفي» أو أعد التصوير.", "This video is filmed from behind, not the direction you chose. Choose \"back\" or film again."],
+  b263: ["لا يمكن تشغيل الكاميرا في هذا المتصفح أو تم رفض الإذن. يمكنك اختيار فيديو مسجَّل من الجهاز.", "The camera cannot start in this browser, or permission was refused. You can choose a recorded video from the device."],
+  b264: ["المعاينة واقفة. اضغط على الصورة، أو «تشغيل الكاميرا» تاني.", "The preview has stopped. Tap the picture, or press \"Start the camera\" again."],
+  b265: ["المعاينة واقفة — بنعيد تشغيل الكاميرا…", "The preview has stopped — restarting the camera…"],
+  b266: ["الكاميرا مش بتشتغل. اقفل التطبيق وافتحه تاني، أو اختار فيديو من الجهاز.", "The camera will not start. Close the app and open it again, or choose a video from the device."],
+  b267: ["أوقف التسجيل الأول، وبعدها بدّل الكاميرا.", "Stop the current recording first, then switch the camera."],
+  b268: ["الكاميرا التانية مش متاحة. رجعنا للكاميرا اللي كانت شغالة.", "The other camera is not available. Back to the camera that was working."],
+  b269: ["الكاميرا مش متاحة. اضغط «تشغيل الكاميرا» أو اختار فيديو من الجهاز.", "The camera is not available. Press \"Start the camera\" or choose a video from the device."],
+  b270: ["لم نُصدر نتيجة", "No result was produced"],
+  b271: ["هذا رفض مقصود: نتيجة بلا أساس أسوأ من لا نتيجة.", "This refusal is deliberate: a result without a basis is worse than no result."],
+  b272: ["قف ثانيتين ثم انحنِ ببطء…", "Stand for two seconds, then bend slowly…"],
+  b273: ["جاري تحليل الوقوف والانحناء…", "Analysing standing and bending…"],
+  b274: ["لم نتبيّن الجسم في الفيديو. صوّر من الخلف بحيث يظهر الظهر كامل.", "The body could not be found in the video. Film from behind so the whole back is visible."],
+  b275: ["الظهر غير واضح في معظم الإطارات: ملابس فضفاضة أو الشعر أو الإضاءة.", "The back is not clear in most frames: loose clothing, hair or light."],
+  b276: ["لم نرَ انحناءً كافياً إلى الأمام. انحنِ حتى يقترب ظهرك من الأفقي وابقَ ثانيتين.", "Not enough forward bend was seen. Bend until your back is close to horizontal and hold for two seconds."],
+  b277: ["لم نرَ وقوفاً كافياً قبل الانحناء. قف ثانيتين أولاً ثم انحنِ.", "Not enough standing before the bend. Stand for two seconds first, then bend."],
+  b278: ["الشخص صغير جداً في الإطار؛ اقترب بالكاميرا.", "The person is too small in the frame; move the camera closer."],
+  b279: ["لا نرى فرقاً بين الجانبين أكبر من دقة القياس في وقفتك أو في الانحناء. هذا لا يستبعد وجود انحناء بسيط؛ الفيديو لا يقيس انحناء العمود الفقري.", "No difference between sides larger than the measurement precision in your standing or bending. This does not rule out a small curve; video does not measure spinal curvature."],
+  b280: ["هناك فرق بسيط بين الجانبين في الوقوف أو في الانحناء، وهو قريب من دقة القياس ويستحق إعادة الفحص قبل أي استنتاج.", "There is a small difference between sides in standing or bending, close to the measurement precision; it deserves a re-check before any conclusion."],
+  b281: ["الفرق بين الجانبين في الوقوف أو الانحناء أكبر من دقة القياس ويتكرر في أكثر من قياس. هذا يستحق فحصاً سريرياً عند مختص عظام؛ الفيديو لا يشخّص انحناء العمود الفقري ولا يقيسه بالدرجات.", "The difference between sides in standing or bending is larger than the measurement precision and repeats across measurements. This deserves a clinical examination; video does not diagnose or measure spinal curvature in degrees."],
+  b282: ["لم نتبيّن القدمين في الفيديو. صوّر من الخلف بحيث يظهر الكعبان والكاحلان.", "The feet could not be found in the video. Film from behind so both heels and ankles are visible."],
+  b283: ["القدمان غير واضحتين في معظم الإطارات: ملابس أو ظل أو الإطار قصير.", "The feet are not clear in most frames: clothing, shadow or a short clip."],
+  b284: ["القدمان كانتا تتحركان. قف ساكناً 5 ثوانٍ بلا تحريك الوزن ثم صوّر.", "The feet were moving. Stand still for 5 seconds without shifting weight, then film."],
+  b285: ["كعبا القدمين متوازنان في حدود دقة القياس: لا نرى ميلاً واضحاً للداخل أو للخارج.", "Both heels are level within the measurement precision: no clear inward or outward tilt."],
+  b286: ["هناك ميل بسيط في كعب إحدى القدمين، وهو قريب من دقة القياس ويستحق إعادة الفحص.", "There is a slight tilt in one heel, close to the measurement precision; it deserves a re-check."],
+  b287: ["كعب إحدى القدمين يميل بوضوح عن الوضع الرأسي. هذا يستحق فحصاً سريرياً؛ الفيديو لا يشخّص تسطح القدم ولا يقيس زاوية.", "One heel clearly tilts away from vertical. This deserves a clinical examination; video does not diagnose a flat foot or measure an angle."],
+  b288: ["الفيديو لا يسمح بقياس موثوق.", "The video does not allow a reliable measurement."],
+  b289: ["نتيجة فحص القدم واقفاً", "Standing foot check result"],
   b238: ["قف وظهرك إلى الكاميرا، والقدمان معاً، والذراعان مرتاحتان على الجانبين.", "Stand with your back to the camera, feet together, arms resting at your sides."],
   b236: ["يسار", "left"],
   b237: ["يمين", "right"],
@@ -2751,6 +2806,7 @@ const I18N_PAT = [
   ["{} ± {} م", "{} ± {} m"],
   ["{} ± {} درجة", "{} ± {}°"],
   ["{} ± {}", "{} ± {}"],
+  ["مثال: {}", "e.g. {}"],
   ["الخطوة {} من {}", "Step {} of {}"],
   ["الخطوة {} من {} — يسار", "Step {} of {} — left"],
   ["الخطوة {} من {} — يمين", "Step {} of {} — right"],
@@ -2836,15 +2892,18 @@ function translateDom(root) {
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   nodes.forEach(trText);
-  const attrs = ['placeholder', 'aria-label', 'title'];
-  const els = root.querySelectorAll ? root.querySelectorAll('*') : [];
+  const attrs = ['placeholder', 'aria-label', 'title', 'alt'];
+  const els = [];
+  if (root.nodeType === 1) els.push(root);
+  if (root.querySelectorAll) els.push(...root.querySelectorAll('*'));
   els.forEach((el) => {
     for (const a of attrs) {
       if (!el.hasAttribute(a)) continue;
       if (el.__arAttr === undefined) el.__arAttr = {};
       if (el.__arAttr[a] === undefined) el.__arAttr[a] = el.getAttribute(a);
       const src = el.__arAttr[a];
-      el.setAttribute(a, LANG === 'en' && AR2EN[src] ? AR2EN[src] : src);
+      const hit = LANG === 'en' ? (AR2EN[src] || trShape(src)) : null;
+      el.setAttribute(a, hit || src);
     }
   });
 }
@@ -4497,7 +4556,7 @@ function renderResults(r) {
     };
     parts.push(`<div class="verdict bad">
       <h3>لم نُصدر أرقاماً لهذا الفيديو</h3>
-      <p>${r.problems.map((p) => reasons[p] || p).join(' ')}</p>
+      <p>${r.problems.map((p) => cx(reasons[p] || p)).join(' ')}</p>
       <p>${r.stage === 'precheck'
         ? 'توقفنا قبل التحليل لأن الفيديو نفسه لا يسمح بقياس موثوق، ولن نعرض أرقاماً من فيديو كهذا.'
         : 'هذا رفض مقصود: رقم خاطئ أسوأ من لا رقم. أعد التصوير مع الالتزام بإعداد الكاميرا.'}</p>
@@ -5726,7 +5785,7 @@ if (params.get('demo') === '1') {
 }
 applyLang(LANG);
 watchText();
-window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret, applyLang, computeMetrics, buildEvidence, drawClipFrame, t, ar2en: AR2EN, S, translateDom, get lang() { return LANG; } };
+window.__gait = { state, show, runAnalysis, renderResults, gate, makeReportCanvas, interpret, applyLang, computeMetrics, buildEvidence, drawClipFrame, renderPosture, renderFoot, camSay, t, ar2en: AR2EN, S, translateDom, get lang() { return LANG; } };
 
 </script>
 </body>
